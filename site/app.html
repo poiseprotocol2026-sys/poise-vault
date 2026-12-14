@@ -296,7 +296,7 @@ function updateForm(){
   if (dep) h.textContent = S.bal === 0n ? "No USDC on HyperEVM in this wallet. Send some here first."
     : S.maxDep < S.bal ? `You can deposit up to ${usd(num(max))}: the vault is near its cap.` : `You can deposit up to ${usd(num(max))}.`;
   else h.textContent = S.shares === 0n ? "No pUSDC in this wallet yet, so nothing to withdraw."
-    : S.assets > S.idle ? `You can withdraw ${usd(num(max))} now. The rest of your position is on Hyperliquid and comes back as the agent returns funds.` : `You can withdraw up to ${usd(num(max))}.`;
+    : S.assets > S.idle ? `You can withdraw ${usd(num(max))} now. The rest of your position is on Hyperliquid and comes back to the vault as funds are returned.` : `You can withdraw up to ${usd(num(max))}.`;
   const a = parse();
   go.disabled = true;
   if (a === undefined) go.textContent = "Enter a number";
