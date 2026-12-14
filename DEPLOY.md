@@ -58,9 +58,14 @@ Fill `agent/.env` (copy from `agent/.env.example`):
 RPC_URL=https://testnet-rpc.elysium.kinetiq.xyz
 VAULT_ADDRESS=<PoiseVault address from step 2>
 OPERATOR_PRIVATE_KEY=<the operator key>
+REPORT_FROM_HL=false
 HL_API_URL=https://api.hyperliquid-testnet.xyz
 HL_ACCOUNT_ADDRESS=<your Hyperliquid testnet account>
 ```
+
+Keep `REPORT_FROM_HL=false` until the pulled USDC actually sits in `HL_ACCOUNT_ADDRESS`:
+when it is `true` the agent writes that Hyperliquid account's value on-chain as the
+strategy's value, so an unrelated balance there would move the share price.
 
 Then:
 
@@ -68,8 +73,9 @@ Then:
 cd agent && npm install && npm run once
 ```
 
-The agent reads your Hyperliquid account value and reports it on-chain, and pulls idle
-USDC to the strategy. Placing the actual short hedge needs a **Hyperliquid API wallet**
+The agent pulls idle USDC to the strategy, never more than the vault's `maxDeployBps`
+allows (90% with `DeployTestnet`), and, with `REPORT_FROM_HL=true`, reports your
+Hyperliquid account value on-chain. Placing the actual short hedge needs a **Hyperliquid API wallet**
 (create it in the Hyperliquid testnet UI) — wire it into `agent/src/hyperliquid.ts`
 (`openShort` / `closeAll`).
 
