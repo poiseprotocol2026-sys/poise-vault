@@ -59,6 +59,9 @@ contract DeployMainnet is Script {
         console2.log("USDC:          ", usdc);
         console2.log("deployer:      ", deployer);
         console2.log("owner:         ", vault.owner());
+        if (vault.pendingOwner() != address(0)) {
+            console2.log("pending owner: ", vault.pendingOwner(), "(must call acceptOwnership)");
+        }
         console2.log("operator:      ", operator);
         console2.log("strategy:      ", strategy);
         console2.log("deposit cap:   ", capUsdc, "USDC");

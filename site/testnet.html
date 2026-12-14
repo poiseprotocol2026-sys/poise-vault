@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Poise — Testnet demo</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300..800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070A0E; --surface:#0E141C; --elev:#141C27; --border:#212A36; --line:#18202A;
+  --text:#EAEEF3; --muted:#8893A2; --faint:#525C68;
+  --accent:#5B8CFF; --bronze:#CBA86C; --good:#3ED598; --bad:#E5604D;
+  --radius:16px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:radial-gradient(1200px 700px at 70% -10%,rgba(91,140,255,.08),transparent 60%),var(--bg);
+  color:var(--text);font-family:'Inter',system-ui,sans-serif;font-size:16px;line-height:1.55;
+  -webkit-font-smoothing:antialiased;min-height:100vh}
+.mono{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+a{color:var(--bronze);text-decoration:none}
+.wrap{max-width:540px;margin:0 auto;padding:28px 20px 80px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:20px;letter-spacing:-.02em}
+.brand svg{width:28px;height:28px}
+.tn{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bronze);
+  border:1px solid rgba(203,168,108,.35);border-radius:999px;padding:4px 10px}
+.btn{font:inherit;font-weight:600;border:none;border-radius:12px;padding:12px 18px;cursor:pointer;
+  background:var(--text);color:#0a0d12;transition:opacity .15s,transform .05s}
+.btn:hover{opacity:.9}.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn.bronze{background:var(--bronze);color:#201803}
+.btn.full{width:100%}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px;margin-bottom:16px}
+.card h3{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:16px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.stat{background:var(--surface);padding:16px 18px}
+.stat .k{font-size:12px;color:var(--muted);margin-bottom:6px}
+.stat .v{font-size:22px;font-weight:600}
+.stat .v.good{color:var(--good)}
+.row{display:flex;gap:10px;align-items:center}
+input[type=number]{flex:1;font:inherit;font-size:17px;background:var(--elev);border:1px solid var(--border);
+  color:var(--text);border-radius:12px;padding:12px 14px;outline:none}
+input[type=number]:focus{border-color:var(--accent)}
+input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none}
+.sub{font-size:13px;color:var(--muted);margin-top:10px}
+.sub a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.addr{font-size:12.5px;color:var(--faint);word-break:break-all}
+.pill{display:inline-flex;align-items:center;gap:7px;background:var(--elev);border:1px solid var(--border);
+  border-radius:999px;padding:7px 14px;font-size:13px;font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--good)}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);opacity:0;
+  background:var(--elev);border:1px solid var(--border);border-radius:12px;padding:13px 18px;font-size:14px;
+  max-width:92%;transition:opacity .2s,transform .2s;pointer-events:none;z-index:50;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{border-color:rgba(229,96,77,.5)}
+#toast a{color:var(--bronze)}
+.hint{font-size:13px;color:var(--muted);line-height:1.5}
+.center{text-align:center}
+.mt{margin-top:14px}
+.flex-between{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 25 V8 H17 a5 5 0 0 1 0 10 H9" stroke="#EAEEF3" stroke-width="2"/><line x1="4" y1="20.5" x2="28" y2="20.5" stroke="#CBA86C" stroke-width="1.5"/><circle cx="16" cy="20.5" r="1.9" fill="#CBA86C"/></svg>
+      Poise
+    </div>
+    <span class="tn">Testnet · Sepolia</span>
+  </header>
+
+  <!-- Connect -->
+  <div class="card" id="connectCard">
+    <div class="flex-between">
+      <div>
+        <h3 style="margin:0 0 4px">Vault demo</h3>
+        <div class="hint">Connect a wallet on Sepolia to deposit test USDC and get vault shares. Everything here is test money — no real value.</div>
+      </div>
+    </div>
+    <button class="btn full mt" id="connectBtn">Connect wallet</button>
+    <div id="acct" class="flex-between mt" style="display:none">
+      <span class="pill"><span class="dot"></span><span id="acctAddr" class="mono"></span></span>
+      <button class="btn ghost" id="switchBtn" style="display:none">Switch to Sepolia</button>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="card" id="statsCard" style="display:none">
+    <h3>Your position</h3>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Your test USDC</div><div class="v mono" id="sUsdc">—</div></div>
+      <div class="stat"><div class="k">Your vault shares</div><div class="v mono" id="sShares">—</div></div>
+      <div class="stat"><div class="k">Shares worth</div><div class="v mono good" id="sWorth">—</div></div>
+      <div class="stat"><div class="k">Vault total assets</div><div class="v mono" id="sTotal">—</div></div>
+    </div>
+    <button class="btn ghost full mt" id="mintBtn">Get 1,000 test USDC</button>
+  </div>
+
+  <!-- Deposit -->
+  <div class="card" id="depCard" style="display:none">
+    <h3>Deposit</h3>
+    <div class="row">
+      <input type="number" id="depAmt" placeholder="0.00" min="0" step="any">
+      <button class="btn ghost" id="depMax">Max</button>
+    </div>
+    <button class="btn bronze full mt" id="depBtn">Approve &amp; Deposit</button>
+    <div class="sub">You send test USDC, you get <strong>pUSDC</strong> shares that track your stake.</div>
+  </div>
+
+  <!-- Withdraw -->
+  <div class="card" id="wdCard" style="display:none">
+    <h3>Withdraw</h3>
+    <div class="row">
+      <input type="number" id="wdAmt" placeholder="0.00 shares" min="0" step="any">
+      <button class="btn ghost" id="wdMax">Max</button>
+    </div>
+    <button class="btn full mt" id="wdBtn">Redeem shares</button>
+    <div class="sub">Burn your pUSDC shares and get test USDC back.</div>
+  </div>
+
+  <!-- Contract -->
+  <div class="card">
+    <h3>Contracts (Sepolia)</h3>
+    <div class="flex-between" style="margin-bottom:10px">
+      <span class="hint">PoiseVault</span>
+      <a class="addr" href="https://sepolia.etherscan.io/address/0xDF46077C3829E61F37D5bf47559ddcc6286d861E" target="_blank" rel="noopener">0xDF46…861E ↗</a>
+    </div>
+    <div class="flex-between">
+      <span class="hint">Test USDC</span>
+      <a class="addr" href="https://sepolia.etherscan.io/address/0x058E07Ee6a6d6f6B83f4DEB5a5E04D3A5c245c05" target="_blank" rel="noopener">0x058E…5c05 ↗</a>
+    </div>
+  </div>
+
+  <div class="center hint mt">Test money only. The real vault is live on HyperEVM: <a href="/app">open the app</a>.</div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/ethers.umd.min.js"></script>
+<script>
+const VAULT = "0xDF46077C3829E61F37D5bf47559ddcc6286d861E";
+const USDC  = "0x058E07Ee6a6d6f6B83f4DEB5a5E04D3A5c245c05";
+const CHAIN = 11155111n, CHAIN_HEX = "0xaa36a7", DEC = 6;
+
+const usdcAbi = [
+  "function mint(address to, uint256 amount)",
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)"
+];
+const vaultAbi = [
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "function totalAssets() view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)"
+];
+
+let provider, signer, me, usdc, vault, usdcRead, vaultRead;
+const $ = id => document.getElementById(id);
+const fmt = (bi) => { const n = Number(ethers.formatUnits(bi, DEC)); return n.toLocaleString("en-US",{maximumFractionDigits:2}); };
+
+let toastT;
+function toast(msg, isErr){ const t=$("toast"); t.innerHTML=msg; t.className="show"+(isErr?" err":""); clearTimeout(toastT); toastT=setTimeout(()=>t.className="",6000); }
+const txLink = h => `<a href="https://sepolia.etherscan.io/tx/${h}" target="_blank" rel="noopener">view tx ↗</a>`;
+
+async function connect(){
+  if(!window.ethereum){ toast("No wallet found. Install MetaMask to use this page.", true); return; }
+  provider = new ethers.BrowserProvider(window.ethereum);
+  await provider.send("eth_requestAccounts", []);
+  signer = await provider.getSigner();
+  me = await signer.getAddress();
+  usdc = new ethers.Contract(USDC, usdcAbi, signer);
+  vault = new ethers.Contract(VAULT, vaultAbi, signer);
+  usdcRead = new ethers.Contract(USDC, usdcAbi, provider);
+  vaultRead = new ethers.Contract(VAULT, vaultAbi, provider);
+
+  $("acct").style.display="flex";
+  $("acctAddr").textContent = me.slice(0,6)+"…"+me.slice(-4);
+  $("connectBtn").style.display="none";
+  await checkNet();
+  window.ethereum.on("accountsChanged", ()=>location.reload());
+  window.ethereum.on("chainChanged", ()=>location.reload());
+}
+
+async function checkNet(){
+  const net = await provider.getNetwork();
+  const ok = net.chainId === CHAIN;
+  $("switchBtn").style.display = ok ? "none" : "inline-flex";
+  ["statsCard","depCard","wdCard"].forEach(id=>$(id).style.display = ok ? "block" : "none");
+  if(ok) refresh(); else toast("Wrong network — switch to Sepolia.", true);
+}
+
+async function switchNet(){
+  try{ await window.ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
+  catch(e){
+    const code = e?.code ?? e?.data?.originalError?.code;
+    if(code === 4902){
+      try{
+        await window.ethereum.request({method:"wallet_addEthereumChain",params:[{
+          chainId:CHAIN_HEX, chainName:"Sepolia test network",
+          nativeCurrency:{name:"Sepolia ETH",symbol:"ETH",decimals:18},
+          rpcUrls:["https://ethereum-sepolia-rpc.publicnode.com"],
+          blockExplorerUrls:["https://sepolia.etherscan.io"]
+        }]});
+      }catch(e2){ toast("Couldn't add Sepolia automatically — add it in MetaMask, then retry.", true); }
+    } else { toast(err(e), true); }
+  }
+}
+
+async function refresh(){
+  try{
+    const [ub, sb, ta] = await Promise.all([
+      usdcRead.balanceOf(me), vaultRead.balanceOf(me), vaultRead.totalAssets()
+    ]);
+    const worth = sb > 0n ? await vaultRead.convertToAssets(sb) : 0n;
+    $("sUsdc").textContent = fmt(ub);
+    $("sShares").textContent = fmt(sb);
+    $("sWorth").textContent = "$"+fmt(worth);
+    $("sTotal").textContent = "$"+fmt(ta);
+    window._usdcBal = ub; window._shareBal = sb;
+  }catch(e){ console.error(e); }
+}
+
+async function mint(){
+  try{
+    $("mintBtn").disabled=true; toast("Minting 1,000 test USDC…");
+    const tx = await usdc.mint(me, ethers.parseUnits("1000", DEC));
+    toast("Sent — "+txLink(tx.hash)); await tx.wait();
+    toast("Got 1,000 test USDC ✓"); refresh();
+  }catch(e){ toast(err(e), true); } finally { $("mintBtn").disabled=false; }
+}
+
+async function deposit(){
+  const v = $("depAmt").value.trim(); if(!v || Number(v)<=0){ toast("Enter an amount.", true); return; }
+  const assets = ethers.parseUnits(v, DEC);
+  try{
+    $("depBtn").disabled=true;
+    const allow = await usdcRead.allowance(me, VAULT);
+    if(allow < assets){
+      toast("Approving test USDC…");
+      const a = await usdc.approve(VAULT, ethers.MaxUint256); await a.wait();
+      await new Promise(r=>setTimeout(r, 2500)); // let load-balanced RPC catch up
+    }
+    toast("Depositing…");
+    let tx;
+    try { tx = await vault.deposit(assets, me); }
+    catch(_){ await new Promise(r=>setTimeout(r, 2500)); tx = await vault.deposit(assets, me); }
+    toast("Sent — "+txLink(tx.hash)); await tx.wait();
+    toast("Deposited "+v+" USDC ✓"); $("depAmt").value=""; refresh();
+  }catch(e){ toast(err(e), true); } finally { $("depBtn").disabled=false; }
+}
+
+async function withdraw(){
+  const v = $("wdAmt").value.trim(); if(!v || Number(v)<=0){ toast("Enter an amount.", true); return; }
+  const shares = ethers.parseUnits(v, DEC);
+  try{
+    $("wdBtn").disabled=true; toast("Redeeming…");
+    const tx = await vault.redeem(shares, me, me);
+    toast("Sent — "+txLink(tx.hash)); await tx.wait();
+    toast("Redeemed ✓"); $("wdAmt").value=""; refresh();
+  }catch(e){ toast(err(e), true); } finally { $("wdBtn").disabled=false; }
+}
+
+function err(e){ const m = e?.shortMessage || e?.info?.error?.message || e?.message || "Transaction failed"; return m.length>90?m.slice(0,90)+"…":m; }
+
+$("connectBtn").onclick = connect;
+$("switchBtn").onclick = switchNet;
+$("mintBtn").onclick = mint;
+$("depBtn").onclick = deposit;
+$("wdBtn").onclick = withdraw;
+$("depMax").onclick = ()=>{ if(window._usdcBal!=null) $("depAmt").value = ethers.formatUnits(window._usdcBal, DEC); };
+$("wdMax").onclick = ()=>{ if(window._shareBal!=null) $("wdAmt").value = ethers.formatUnits(window._shareBal, DEC); };
+
+if(window.ethereum && window.ethereum.selectedAddress) connect();
+</script>
+</body>
+</html>
