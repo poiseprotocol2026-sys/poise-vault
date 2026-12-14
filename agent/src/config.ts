@@ -46,6 +46,9 @@ export const config = {
   deployThresholdUsd: num('DEPLOY_THRESHOLD_USD', 50),
   // Max price slippage tolerated on the IOC "market" fills, in basis points.
   maxSlippageBps: num('MAX_SLIPPAGE_BPS', 30),
+  // Basis guard: don't open/resize the book when spot and perp prices differ by more
+  // than this (bps). 100 = 1%.
+  maxBasisBps: num('MAX_BASIS_BPS', 100),
   // Re-balance the two legs back to delta-neutral when their size drifts past this (bps of notional).
   rebalanceToleranceBps: num('REBALANCE_TOLERANCE_BPS', 50),
   // If the perp funding rate (per hour) drops below this, the short is unwound: you'd be

@@ -11,7 +11,7 @@ const fromBase = (x: bigint): number => Number(x) / SCALE;
 async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
   const s = await strat.snapshot();
   console.log(
-    `[snap] mid=${s.mid} spotMid=${s.spotMid} (${strat.spotPair}) funding=${s.fundingBpsPerHour.toFixed(2)}bps/h ` +
+    `[snap] mid=${s.mid} spotMid=${s.spotMid} (${strat.spotPair}) funding=${s.fundingBpsPerHour.toFixed(2)}bps/h basis=${s.basisBps.toFixed(0)}bps ` +
       `spotLong=${s.spotLong} perpShort=${s.perpShort} delta=${s.deltaCoin.toFixed(4)} nav=$${s.navUsd.toFixed(2)}`,
   );
 
@@ -56,6 +56,11 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
   }
 
   // 3) Manage the hedge.
+  // Funding unknown (read failed): do nothing this tick — neither open nor close blind.
+  if (!Number.isFinite(s.fundingBpsPerHour)) {
+    console.log('[funding] rate unknown → holding, no orders this tick');
+    return;
+  }
   if (s.fundingBpsPerHour < config.minFundingBpsPerHour) {
     console.log(
       `[funding] ${s.fundingBpsPerHour.toFixed(2)}bps/h below min (${config.minFundingBpsPerHour}) → going flat, not paying to stay in`,
@@ -66,6 +71,14 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
 
   // Conservative sizing: ~half the capital long at spot, ~half as perp margin for the
   // short (≈1x leverage → low liquidation risk). Net delta stays ≈ 0.
+  // Basis guard: if the spot and perp prices are too far apart, the two legs are not
+  // a real hedge (and fills would be bad). Don't open or resize; just hold.
+  if (s.basisBps > config.maxBasisBps) {
+    console.log(
+      `[basis] spot ${s.spotMid} vs perp ${s.mid} = ${s.basisBps.toFixed(0)}bps > max ${config.maxBasisBps}bps → holding, no new orders`,
+    );
+    return;
+  }
   const targetNotionalUsd = s.navUsd / 2;
   if (targetNotionalUsd > 0) {
     await strat.rebalanceTo(targetNotionalUsd);
