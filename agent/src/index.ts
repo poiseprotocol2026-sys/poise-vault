@@ -33,8 +33,14 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
       console.log(`[dry-run] would report strategy at $${value.toFixed(2)}`);
     } else {
       try {
-        await vault.reportStrategyAssets(toBase(value));
-        console.log(`[report] strategy marked at $${value.toFixed(2)}`);
+        const allowed = await vault.allowedReport(toBase(value));
+        if (allowed === null) {
+          console.log(`[report] $${value.toFixed(2)} — waiting for the vault's report cooldown`);
+        } else {
+          await vault.reportStrategyAssets(allowed);
+          const note = fromBase(allowed) === Number(value.toFixed(6)) ? '' : ` (limited from $${value.toFixed(2)}, the rest follows in later reports)`;
+          console.log(`[report] strategy marked at $${fromBase(allowed).toFixed(2)}${note}`);
+        }
       } catch (e) {
         console.warn('[report] skipped:', (e as Error).message);
       }

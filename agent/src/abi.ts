@@ -9,6 +9,9 @@ export const poiseVaultAbi = [
   'function pullToStrategy(uint256 amount)',
   'function returnFromStrategy(uint256 amount)',
   'function reportStrategyAssets(uint256 newStrategyAssets)',
+  'function reportCooldown() view returns (uint256)',
+  'function maxReportChangeBps() view returns (uint256)',
+  'function lastReportAt() view returns (uint256)',
 ];
 
 export const erc20Abi = [

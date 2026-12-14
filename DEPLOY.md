@@ -100,13 +100,22 @@ row HyperEVM) before deploying, then:
 
 ```bash
 USDC_ADDRESS=<usdc on HyperEVM> VAULT_OPERATOR=<agent address> DEPOSIT_CAP_USDC=100 \
+VAULT_OWNER=<Safe address> \
 forge script script/DeployMainnet.s.sol:DeployMainnet \
   --rpc-url https://rpc.hyperliquid.xyz/evm --private-key <key> --broadcast \
-  --gas-estimate-multiplier 120
+  --gas-estimate-multiplier 110
 ```
 
-The vault deploy uses about 1.54M gas. HyperEVM's small blocks hold 2M gas, so keep the
-multiplier at 120: forge's default (130) asks for about 2.0M and can be refused.
+The vault deploy uses about 1.67M gas. HyperEVM's small blocks hold 2M gas, so keep the
+multiplier at 110: forge's default (130) asks for about 2.2M and is refused.
+
+`VAULT_OWNER` (optional) hands ownership to a Safe at the end of the same broadcast; the
+script refuses an address with no contract, so a typo cannot give the vault away.
+
+The vault rate-limits `reportStrategyAssets`: one report per `reportCooldown` (1 hour) and
+at most `maxReportChangeBps` (1%) of change each. The agent waits for the cooldown and
+clamps to the 1%, so a big move (or the 1 USDC fee of a new Hyperliquid account) shows up
+over several hours. The owner can change both with `setReportLimits`.
 
 ### Running the agent on the HyperEVM vault
 

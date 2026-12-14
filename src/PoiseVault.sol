@@ -20,6 +20,9 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 ///           the operator. A compromised operator key cannot drain the vault.
 ///         - `maxDeployBps` keeps a buffer of idle USDC in the vault so a fraction of
 ///           deposits always stays withdrawable on-chain regardless of the strategy.
+///         - `reportStrategyAssets` is rate-limited: at most `maxReportChangeBps` of
+///           change per report and one report per `reportCooldown`, so a stolen operator
+///           key cannot jump the share price in one go (defaults: 1% per hour).
 ///         Still trusted in v1 and tracked as the next milestone: `reportStrategyAssets`
 ///         takes the operator's number for the Hyperliquid position's value. Reading
 ///         that value directly from the position on-chain is the "Verify" end-state and
@@ -48,6 +51,15 @@ contract PoiseVault is ERC4626, Ownable {
     /// @notice Maximum total assets the vault will accept (0 = uncapped).
     uint256 public depositCap;
 
+    /// @notice Minimum time between two `reportStrategyAssets` calls, in seconds.
+    uint256 public reportCooldown = 1 hours;
+
+    /// @notice Max change of `strategyAssets` per report, in bps of its current value.
+    uint256 public maxReportChangeBps = 100;
+
+    /// @notice Timestamp of the last `reportStrategyAssets`.
+    uint256 public lastReportAt;
+
     event OperatorSet(address indexed operator);
     event StrategySet(address indexed strategy);
     event MaxDeployBpsSet(uint256 bps);
@@ -55,12 +67,15 @@ contract PoiseVault is ERC4626, Ownable {
     event PulledToStrategy(uint256 amount, uint256 strategyAssets);
     event ReturnedFromStrategy(uint256 amount, uint256 strategyAssets);
     event StrategyReported(uint256 strategyAssets);
+    event ReportLimitsSet(uint256 cooldown, uint256 maxChangeBps);
 
     error NotOperator();
     error ZeroAddress();
     error StrategyNotSet();
     error ExceedsDeployCap();
     error InvalidBps();
+    error ReportTooSoon();
+    error ReportChangeTooLarge();
 
     modifier onlyOperator() {
         if (msg.sender != operator) revert NotOperator();
@@ -118,10 +133,17 @@ contract PoiseVault is ERC4626, Ownable {
 
     /// @notice Mark the strategy's current USDC value (mark-to-market, including the
     ///         funding captured so far). This is what moves the NAV over time.
-    /// @dev    v1 trusts the operator's number. The next milestone replaces this with a
-    ///         value read directly from the Hyperliquid position on-chain.
+    /// @dev    v1 trusts the operator's number, within limits: one report per
+    ///         `reportCooldown`, moving `strategyAssets` by at most `maxReportChangeBps`.
+    ///         The next milestone replaces this with a value read directly from the
+    ///         Hyperliquid position on-chain.
     function reportStrategyAssets(uint256 newStrategyAssets) external onlyOperator {
+        if (block.timestamp < lastReportAt + reportCooldown) revert ReportTooSoon();
+        uint256 current = strategyAssets;
+        uint256 change = newStrategyAssets > current ? newStrategyAssets - current : current - newStrategyAssets;
+        if (change * BPS > current * maxReportChangeBps) revert ReportChangeTooLarge();
         strategyAssets = newStrategyAssets;
+        lastReportAt = block.timestamp;
         emit StrategyReported(newStrategyAssets);
     }
 
@@ -145,6 +167,14 @@ contract PoiseVault is ERC4626, Ownable {
         if (bps > BPS) revert InvalidBps();
         maxDeployBps = bps;
         emit MaxDeployBpsSet(bps);
+    }
+
+    /// @notice Owner sets how fast the operator may move the reported strategy value.
+    function setReportLimits(uint256 cooldown, uint256 maxChangeBps) external onlyOwner {
+        if (maxChangeBps > BPS) revert InvalidBps();
+        reportCooldown = cooldown;
+        maxReportChangeBps = maxChangeBps;
+        emit ReportLimitsSet(cooldown, maxChangeBps);
     }
 
     function setDepositCap(uint256 cap) external onlyOwner {

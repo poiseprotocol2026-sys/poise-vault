@@ -19,10 +19,12 @@ import {PoiseVault} from "../src/PoiseVault.sol";
 /// Optional env:
 ///   VAULT_STRATEGY   - where pulled USDC goes (default: the deployer)
 ///   MAX_DEPLOY_BPS   - share of totalAssets the agent may pull (default 9000 = 90%)
-///
-/// The deployer becomes the owner.
+///   VAULT_OWNER      - final owner, e.g. a Safe multisig (default: the deployer). The
+///                      deployer sets everything up, then hands ownership over in the
+///                      same broadcast. Ownership moves at once: check this address.
 ///   forge script script/DeployMainnet.s.sol:DeployMainnet \
-///     --rpc-url https://rpc.hyperliquid.xyz/evm --private-key <key> --broadcast
+///     --rpc-url https://rpc.hyperliquid.xyz/evm --private-key <key> --broadcast \
+///     --gas-estimate-multiplier 110   (HyperEVM small blocks hold 2M gas; the vault needs ~1.67M)
 contract DeployMainnet is Script {
     function run() external returns (PoiseVault vault) {
         address usdc = vm.envAddress("USDC_ADDRESS");
@@ -38,6 +40,9 @@ contract DeployMainnet is Script {
             "USDC_ADDRESS symbol is not USDC"
         );
         require(IERC20Metadata(usdc).decimals() == 6, "USDC_ADDRESS decimals != 6");
+        address ownerEnv = vm.envOr("VAULT_OWNER", address(0));
+        // A typo here would hand the vault to nobody: a Safe is a contract, so insist on code.
+        require(ownerEnv == address(0) || ownerEnv.code.length > 0, "VAULT_OWNER has no contract (a Safe does)");
 
         vm.startBroadcast();
         address deployer = msg.sender;
@@ -46,12 +51,14 @@ contract DeployMainnet is Script {
         vault.setDepositCap(capUsdc * 1e6);
         vault.setStrategy(strategy);
         vault.setMaxDeployBps(maxDeployBps);
+        if (ownerEnv != address(0) && ownerEnv != deployer) vault.transferOwnership(ownerEnv);
         vm.stopBroadcast();
 
         console2.log("chain id:      ", block.chainid);
         console2.log("PoiseVault:    ", address(vault));
         console2.log("USDC:          ", usdc);
-        console2.log("owner/deployer:", deployer);
+        console2.log("deployer:      ", deployer);
+        console2.log("owner:         ", vault.owner());
         console2.log("operator:      ", operator);
         console2.log("strategy:      ", strategy);
         console2.log("deposit cap:   ", capUsdc, "USDC");
