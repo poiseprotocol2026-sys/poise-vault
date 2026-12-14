@@ -45,7 +45,7 @@
       $('m-strat').textContent = fmt.usd(v.strategy);
       $('m-idle').textContent = fmt.usd(v.idle);
       $('m-room').textContent = fmt.usd(room);
-      $('f-price').textContent = fmt.num(v.sharePrice, 6);
+      $('f-price').textContent = v.sharePrice.toFixed(6);
       $('f-report').textContent = v.lastReport
         ? `${fmt.ago(v.lastReport)}. Reports move the value by at most ${v.changePct}% each, one per ${v.cooldownMin} minutes.`
         : `No report yet. Reports move the value by at most ${v.changePct}% each, one per ${v.cooldownMin} minutes.`;
@@ -110,11 +110,15 @@
     if (!lim) { go.disabled = true; go.textContent = 'Reading your balance…'; return; }
     const maxTxt = fmt.usd(toUsd(lim.max));
     if (dep) {
-      hint.textContent = lim.why === 'cap'
+      hint.textContent = state.me.bal === 0n
+        ? 'You have no USDC on HyperEVM in this wallet. Send some here first, then come back.'
+        : lim.why === 'cap'
         ? `You can deposit up to ${maxTxt}: the vault is near its beta cap.`
         : `You can deposit up to ${maxTxt}.`;
     } else {
-      hint.textContent = lim.why === 'cash'
+      hint.textContent = state.me.shares === 0n
+        ? 'You have no pUSDC in this wallet yet, so there is nothing to withdraw.'
+        : lim.why === 'cash'
         ? `You can withdraw ${maxTxt} now. The rest of your position is on Hyperliquid and comes back when the agent returns funds.`
         : `You can withdraw up to ${maxTxt}.`;
     }
