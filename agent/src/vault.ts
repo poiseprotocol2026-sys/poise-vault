@@ -76,6 +76,32 @@ export class Vault {
     await tx.wait();
   }
 
+  /**
+   * What a report may write now, under the vault's report limits (one report per
+   * cooldown, at most maxReportChangeBps of change): null = too soon, otherwise the
+   * wanted value clamped to the allowed range. Vaults deployed before the limits
+   * existed have none: the wanted value goes through as is.
+   */
+  async allowedReport(wantedBase: bigint): Promise<bigint | null> {
+    let cooldown: bigint, maxBps: bigint, last: bigint;
+    try {
+      [cooldown, maxBps, last] = await Promise.all([
+        this.contract.reportCooldown() as Promise<bigint>,
+        this.contract.maxReportChangeBps() as Promise<bigint>,
+        this.contract.lastReportAt() as Promise<bigint>,
+      ]);
+    } catch {
+      return wantedBase; // older vault, no limits
+    }
+    const block = await this.provider.getBlock('latest');
+    if (!block || BigInt(block.timestamp) < last + cooldown) return null;
+    const current = await this.strategyAssets();
+    const step = (current * maxBps) / 10_000n;
+    const lo = current > step ? current - step : 0n;
+    const hi = current + step;
+    return wantedBase < lo ? lo : wantedBase > hi ? hi : wantedBase;
+  }
+
   async reportStrategyAssets(valueBase: bigint): Promise<void> {
     const tx = await this.contract.reportStrategyAssets(valueBase);
     await tx.wait();
