@@ -126,7 +126,7 @@ change is public on-chain.
 ## Operational checks
 
 - Safe `0xca66…d5F8`: owners `0x14f4…a88c` and `0x6a49…CE68`, threshold 2. Checked on-chain.
-- Vault owner is the Safe. Strategy is `0x31e9…3760`. Operator is `0xecc0…B75C`, a separate key used only by the agent (set by the Safe on 2026-12-14). Cap 250 USDC (raised from 100 on 2026-12-14). Deploy cap 90%. Checked on-chain.
+- Vault owner is the Safe. Strategy is `0x31e9…3760`. Operator is `0xecc0…B75C`, a separate key used only by the agent (set by the Safe on 2026-12-14). Cap 500 USDC (raised from 100 to 250, then 500, on 2026-12-14). Deploy cap 90%. Checked on-chain.
 - Previous vault `0x6d9c…29a6` is empty, owned by an EOA, and not used.
 - The agent runs only on Railway, with the operator key and the Hyperliquid API wallet key. The strategy key is only in the owner's local `.env`, never on Railway.
 
@@ -135,4 +135,4 @@ change is public on-chain.
 The contract itself has no open issue above Low. The main operational risk (PV-01) is mitigated:
 the server that runs 24/7 holds no key that can move money. What remains is that the strategy key
 is a single key on the owner's computer; moving it to a hardware wallet is the next step (Hyperliquid's
-native multi-sig would stop the agent from trading, see PV-01). Raise the cap (250 USDC) in steps.
+native multi-sig would stop the agent from trading, see PV-01). Raise the cap (500 USDC) in steps.
