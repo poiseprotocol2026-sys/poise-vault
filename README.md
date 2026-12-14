@@ -28,6 +28,14 @@ flat to market price; the yield comes from funding, not direction.
 | `reportStrategyAssets` | operator | mark the strategy value (moves the NAV) |
 | `setOperator` / `setDepositCap` | owner | admin |
 
+## Website
+
+The site lives in `docs/` (plain HTML, no build step) and is served by GitHub Pages
+from `main` → `/docs`. `index.html` explains the vault and shows the live book;
+`app.html` lets anyone deposit and withdraw with Rabby or MetaMask on HyperEVM. Every
+number is read live from the vault and from Hyperliquid's public API. Addresses are in
+`docs/assets/poise.js`.
+
 ## Build & test
 
 Requires [Foundry](https://book.getfoundry.sh/getting-started/installation).

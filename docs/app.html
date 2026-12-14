@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Poise vault: deposit and withdraw USDC</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Spectral:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <header class="top solid">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="26" height="26"> Poise</a>
+      <nav aria-label="Main">
+        <a href="./#how">How it works</a>
+        <a href="./#risks">Risks</a>
+        <button class="btn btn-line" id="connect" type="button">Connect wallet</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="app">
+    <div class="wrap">
+      <p class="notice">Beta, unaudited, capped at <span data-cap>100</span> USDC in total. Read the <a href="./#risks">risks</a> before you deposit.</p>
+      <div class="app-grid">
+        <div>
+          <h1>The vault right now</h1>
+          <p class="sub" id="sub">Reading HyperEVM and Hyperliquid…</p>
+
+          <div class="meter">
+            <div class="bar" role="img" id="bar-label"><span class="s" id="bar-s" style="width:0"></span><span class="i" id="bar-i" style="width:0"></span></div>
+            <div class="legend">
+              <span><i style="background:var(--ink)"></i>On Hyperliquid <b id="m-strat">–</b></span>
+              <span><i style="background:var(--brass)"></i>Cash, withdrawable now <b id="m-idle">–</b></span>
+              <span><i style="background:var(--paper-2);border:1px solid var(--line)"></i>Room left under the cap <b id="m-room">–</b></span>
+            </div>
+          </div>
+
+          <dl class="facts">
+            <div><dt>Value of 1 pUSDC</dt><dd><b id="f-price">–</b> in USDC</dd></div>
+            <div><dt>Funding now</dt><dd><b id="f-funding">–</b> a year, paid to shorts when positive</dd></div>
+            <div><dt>Book on Hyperliquid</dt><dd id="f-book">–</dd></div>
+            <div><dt>Last value report</dt><dd id="f-report">–</dd></div>
+            <div><dt>Owner</dt><dd id="f-owner">–</dd></div>
+          </dl>
+        </div>
+
+        <aside class="panel" aria-label="Deposit or withdraw">
+          <div class="tabs" role="tablist">
+            <button role="tab" id="tab-dep" aria-selected="true" type="button">Deposit</button>
+            <button role="tab" id="tab-wd" aria-selected="false" type="button">Withdraw</button>
+          </div>
+          <label class="field" for="amt" id="amt-label">Amount to deposit</label>
+          <div class="amount">
+            <input id="amt" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-describedby="hint">
+            <span class="unit">USDC</span>
+            <button class="max" id="max" type="button">Max</button>
+          </div>
+          <p class="hint" id="hint">Connect your wallet to see your balance.</p>
+          <button class="btn btn-brass" id="go" type="button" disabled>Connect wallet</button>
+          <div class="msg" id="msg" role="status" aria-live="polite"></div>
+          <dl class="mine" id="mine" hidden>
+            <dt>Your USDC on HyperEVM</dt><dd id="my-usdc">–</dd>
+            <dt>Your pUSDC</dt><dd id="my-shares">–</dd>
+            <dt>Worth</dt><dd id="my-value">–</dd>
+          </dl>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Poise, a market-neutral vault on HyperEVM. Beta, unaudited.</span>
+      <a href="https://github.com/poiseprotocol2026-sys/poise-vault">Source code on GitHub</a>
+    </div>
+  </footer>
+
+  <script src="assets/ethers.umd.min.js"></script>
+  <script src="assets/poise.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
