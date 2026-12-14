@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Poise — Vault</title>
+<meta name="description" content="Deposit USDC into the Poise market-neutral vault on HyperEVM, or withdraw. Every number is read live from the chain and Hyperliquid.">
+<meta name="theme-color" content="#070A0E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23070A0E'/%3E%3Cpath d='M9 25 V8 H17 a5 5 0 0 1 0 10 H9' fill='none' stroke='%23EAEEF3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='4' y1='20.5' x2='28' y2='20.5' stroke='%23CBA86C' stroke-width='1.5'/%3E%3Ccircle cx='16' cy='20.5' r='1.9' fill='%23CBA86C'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070A0E; --surface:#0E141C; --elev:#141C27; --border:#212A36; --line:#18202A;
+  --text:#EAEEF3; --muted:#8893A2; --faint:#525C68;
+  --accent:#5B8CFF; --bronze:#CBA86C; --good:#3ED598; --bad:#E5604D;
+  --radius:16px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:radial-gradient(1200px 700px at 70% -10%,rgba(91,140,255,.08),transparent 60%),var(--bg);
+  color:var(--text);font-family:'Inter',system-ui,sans-serif;font-size:16px;line-height:1.55;
+  -webkit-font-smoothing:antialiased;min-height:100vh}
+.mono{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+a{color:var(--bronze);text-decoration:none}
+.wrap{max-width:540px;margin:0 auto;padding:28px 20px 80px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
+.brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:20px;letter-spacing:-.02em}
+.brand svg{width:28px;height:28px}
+.tn{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--bronze);
+  border:1px solid rgba(203,168,108,.35);border-radius:999px;padding:4px 10px}
+.btn{font:inherit;font-weight:600;border:none;border-radius:12px;padding:12px 18px;cursor:pointer;
+  background:var(--text);color:#0a0d12;transition:opacity .15s,transform .05s}
+.btn:hover{opacity:.9}.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--border)}
+.btn.bronze{background:var(--bronze);color:#201803}
+.btn.full{width:100%}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:22px;margin-bottom:16px}
+.card h3{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:16px}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.stat{background:var(--surface);padding:16px 18px}
+.stat .k{font-size:12px;color:var(--muted);margin-bottom:6px}
+.stat .v{font-size:22px;font-weight:600}
+.stat .v.good{color:var(--good)}
+.row{display:flex;gap:10px;align-items:center}
+input[type=number]{flex:1;font:inherit;font-size:17px;background:var(--elev);border:1px solid var(--border);
+  color:var(--text);border-radius:12px;padding:12px 14px;outline:none}
+input[type=number]:focus{border-color:var(--accent)}
+input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none}
+.sub{font-size:13px;color:var(--muted);margin-top:10px}
+.sub a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
+.addr{font-size:12.5px;color:var(--faint);word-break:break-all}
+.pill{display:inline-flex;align-items:center;gap:7px;background:var(--elev);border:1px solid var(--border);
+  border-radius:999px;padding:7px 14px;font-size:13px;font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--good)}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);opacity:0;
+  background:var(--elev);border:1px solid var(--border);border-radius:12px;padding:13px 18px;font-size:14px;
+  max-width:92%;transition:opacity .2s,transform .2s;pointer-events:none;z-index:50;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{border-color:rgba(229,96,77,.5)}
+#toast a{color:var(--bronze)}
+.hint{font-size:13px;color:var(--muted);line-height:1.5}
+.center{text-align:center}
+.mt{margin-top:14px}
+.flex-between{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+
+.wrap{max-width:560px}
+.tn.live{color:var(--good);border-color:rgba(62,213,152,.35)}
+.meter{height:8px;border-radius:999px;background:var(--elev);border:1px solid var(--border);overflow:hidden;display:flex;margin:4px 0 12px}
+.meter span{display:block;height:100%}
+.meter .s{background:var(--accent)}.meter .i{background:var(--bronze)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;vertical-align:0}
+.kv{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+.kv:first-of-type{border-top:0}.kv span:first-child{color:var(--muted)}.kv span:last-child{text-align:right}
+.stat .v.bad{color:var(--bad)}
+.tabs{display:flex;gap:8px;margin-bottom:16px}
+.tabs button{font:inherit;font-size:14px;font-weight:600;background:transparent;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:8px 16px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--elev);color:var(--text);border-color:var(--bronze-dim,#9A7D47)}
+input[type=text]{flex:1;font:inherit;font-size:17px;background:var(--elev);border:1px solid var(--border);color:var(--text);border-radius:12px;padding:12px 14px;outline:none;min-width:0}
+input[type=text]:focus{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--bronze);outline-offset:2px}
+.notice{font-size:13px;color:var(--muted);border:1px solid rgba(203,168,108,.3);background:rgba(203,168,108,.06);border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.notice a{text-decoration:underline;text-underline-offset:2px}
+header a.back{font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/" style="color:inherit">
+      <svg viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9 25 V8 H17 a5 5 0 0 1 0 10 H9" stroke="#EAEEF3" stroke-width="2"/><line x1="4" y1="20.5" x2="28" y2="20.5" stroke="#CBA86C" stroke-width="1.5"/><circle cx="16" cy="20.5" r="1.9" fill="#CBA86C"/></svg>
+      Poise
+    </a>
+    <span class="tn live">Live · HyperEVM</span>
+  </header>
+
+  <div class="notice">Beta. Total deposits are capped at <span data-cap>100</span> USDC while the vault scales up. Deposit only what you can afford to lose. <a href="/#faq">Read the FAQ</a>.</div>
+
+  <!-- Vault, live -->
+  <div class="card">
+    <h3>The vault, live</h3>
+    <div class="stat-grid">
+      <div class="stat"><div class="k">Total in the vault</div><div class="v mono" id="vTotal">…</div></div>
+      <div class="stat"><div class="k">Value of 1 pUSDC</div><div class="v mono" id="vNav">…</div></div>
+      <div class="stat"><div class="k">Funding now, per year</div><div class="v mono" id="vFund">…</div></div>
+      <div class="stat"><div class="k">Room under the cap</div><div class="v mono" id="vRoom">…</div></div>
+    </div>
+    <div class="mt">
+      <div class="meter" role="img" id="meter" aria-label="Where the vault's USDC is"><span class="s" id="mS" style="width:0"></span><span class="i" id="mI" style="width:0"></span></div>
+      <div class="legend"><span><i style="background:var(--accent)"></i>On Hyperliquid <b id="lS">…</b></span><span><i style="background:var(--bronze)"></i>Cash, withdrawable now <b id="lI">…</b></span></div>
+    </div>
+    <div class="mt">
+      <div class="kv"><span>Book on Hyperliquid</span><span id="vBook">…</span></div>
+      <div class="kv"><span>Last value report</span><span id="vReport">…</span></div>
+      <div class="kv"><span>Owner</span><span id="vOwner">…</span></div>
+    </div>
+  </div>
+
+  <!-- Connect -->
+  <div class="card" id="connectCard">
+    <h3 style="margin:0 0 4px">Your position</h3>
+    <div class="hint" id="connectHint">Connect a wallet on HyperEVM to deposit USDC and get pUSDC shares.</div>
+    <button class="btn full mt" id="connectBtn">Connect wallet</button>
+    <div id="acct" class="flex-between mt" style="display:none">
+      <span class="pill"><span class="dot"></span><span id="acctAddr" class="mono"></span></span>
+      <button class="btn ghost" id="switchBtn" style="display:none">Switch to HyperEVM</button>
+    </div>
+    <div class="stat-grid mt" id="mine" style="display:none">
+      <div class="stat"><div class="k">Your USDC on HyperEVM</div><div class="v mono" id="sUsdc">—</div></div>
+      <div class="stat"><div class="k">Your pUSDC</div><div class="v mono" id="sShares">—</div></div>
+      <div class="stat" style="grid-column:1/-1"><div class="k">Worth</div><div class="v mono good" id="sWorth">—</div></div>
+    </div>
+  </div>
+
+  <!-- Deposit / withdraw -->
+  <div class="card" id="actCard" style="display:none">
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tDep" aria-selected="true">Deposit</button>
+      <button role="tab" id="tWd" aria-selected="false">Withdraw</button>
+    </div>
+    <label class="hint" for="amt" id="amtLbl">Amount to deposit, in USDC</label>
+    <div class="row mt" style="margin-top:8px">
+      <input type="text" inputmode="decimal" autocomplete="off" id="amt" placeholder="0.00">
+      <button class="btn ghost" id="maxBtn">Max</button>
+    </div>
+    <div class="sub" id="limitHint">&nbsp;</div>
+    <button class="btn bronze full mt" id="goBtn" disabled>Enter an amount</button>
+  </div>
+
+  <!-- Contracts -->
+  <div class="card">
+    <h3>Check it yourself</h3>
+    <div class="flex-between" style="margin-bottom:10px"><span class="hint">Vault (pUSDC)</span><a class="addr" target="_blank" rel="noopener" data-addr="vault"></a></div>
+    <div class="flex-between" style="margin-bottom:10px"><span class="hint">Owner, 2-of-2 multisig</span><a class="addr" target="_blank" rel="noopener" data-addr="safe"></a></div>
+    <div class="flex-between" style="margin-bottom:10px"><span class="hint">USDC (Circle)</span><a class="addr" target="_blank" rel="noopener" data-addr="usdc"></a></div>
+    <div class="flex-between"><span class="hint">Strategy account</span><a class="addr" target="_blank" rel="noopener" id="stratLink"></a></div>
+  </div>
+
+  <div class="center hint mt">Want to try it with test money first? <a href="/testnet">Testnet demo</a></div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/ethers.umd.min.js"></script>
+<script>
+const C = {
+  chainId: 999n, chainHex: "0x3e7", rpc: "https://rpc.hyperliquid.xyz/evm", explorer: "https://hyperevmscan.io",
+  hl: "https://api.hyperliquid.xyz/info", coin: "HYPE",
+  vault: "0x371bDC7dF8207Ea813A1A7aa54a2e1aEe1251Bc7",
+  usdc:  "0xb88339CB7199b77E23DB6E890353E22632Ba630f",
+  safe:  "0xca66caEe541908ea1a322a8Ef72B99dA32B2d5F8",
+  strategy: "0x31e94df57baA147Ddb6023061641C87A56763760",
+};
+const DEC = 6;
+const vaultAbi = [
+  "function totalAssets() view returns (uint256)","function strategyAssets() view returns (uint256)",
+  "function depositCap() view returns (uint256)","function maxDeposit(address) view returns (uint256)",
+  "function owner() view returns (address)","function lastReportAt() view returns (uint256)",
+  "function reportCooldown() view returns (uint256)","function maxReportChangeBps() view returns (uint256)",
+  "function convertToAssets(uint256) view returns (uint256)","function balanceOf(address) view returns (uint256)",
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function withdraw(uint256 assets, address receiver, address owner) returns (uint256)",
+  "function redeem(uint256 shares, address receiver, address owner) returns (uint256)"
+];
+const usdcAbi = [
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)"
+];
+const $ = id => document.getElementById(id);
+const rp = new ethers.JsonRpcProvider(C.rpc, Number(C.chainId), { staticNetwork: true });
+const vR = new ethers.Contract(C.vault, vaultAbi, rp), uR = new ethers.Contract(C.usdc, usdcAbi, rp);
+const num = b => Number(ethers.formatUnits(b, DEC));
+const usd = (n, d = 2) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const short = a => a.slice(0, 6) + "…" + a.slice(-4);
+const S = { mode: "dep", me: null, signer: null, idle: 0n, bal: 0n, shares: 0n, assets: 0n, maxDep: 0n, busy: false };
+
+let toastT;
+function toast(msg, isErr){ const t=$("toast"); t.innerHTML=msg; t.className="show"+(isErr?" err":""); clearTimeout(toastT); toastT=setTimeout(()=>t.className="",7000); }
+const txLink = h => `<a href="${C.explorer}/tx/${h}" target="_blank" rel="noopener">view tx ↗</a>`;
+document.querySelectorAll("[data-addr]").forEach(a => { const x = C[a.dataset.addr]; a.href = `${C.explorer}/address/${x}`; a.textContent = short(x) + " ↗"; });
+$("stratLink").href = `https://app.hyperliquid.xyz/explorer/address/${C.strategy}`; $("stratLink").textContent = short(C.strategy) + " on Hyperliquid ↗";
+
+async function hl(body){ const r = await fetch(C.hl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (!r.ok) throw new Error("hl " + r.status); return r.json(); }
+
+function ago(ts){ if(!ts) return "none yet"; const s = Date.now()/1000 - ts; if (s < 90) return "just now"; if (s < 5400) return Math.round(s/60)+" min ago"; if (s < 129600) return Math.round(s/3600)+" h ago"; return Math.round(s/86400)+" days ago"; }
+
+async function loadVault(){
+  try {
+    const [total, strat, idle, cap, owner, last, cool, bps, nav] = await Promise.all([
+      vR.totalAssets(), vR.strategyAssets(), uR.balanceOf(C.vault), vR.depositCap(), vR.owner(),
+      vR.lastReportAt(), vR.reportCooldown(), vR.maxReportChangeBps(), vR.convertToAssets(10n ** 6n)]);
+    S.idle = idle;
+    const t = num(total), s = num(strat), i = num(idle), c = num(cap), room = Math.max(0, c - t), scale = Math.max(c, t) || 1;
+    $("vTotal").textContent = usd(t); $("vNav").textContent = num(nav).toFixed(6); $("vRoom").textContent = usd(room);
+    $("mS").style.width = (s/scale*100)+"%"; $("mI").style.width = (i/scale*100)+"%";
+    $("lS").textContent = usd(s); $("lI").textContent = usd(i);
+    $("meter").setAttribute("aria-label", `${usd(s)} on Hyperliquid, ${usd(i)} in cash, ${usd(room)} of room under the cap`);
+    document.querySelectorAll("[data-cap]").forEach(e => e.textContent = c.toFixed(0));
+    $("vReport").textContent = `${ago(Number(last))} · max ${Number(bps)/100}% per ${Number(cool)/60} min`;
+    const isSafe = owner.toLowerCase() === C.safe.toLowerCase();
+    $("vOwner").innerHTML = `<a href="${C.explorer}/address/${owner}" target="_blank" rel="noopener">${short(owner)}</a>${isSafe ? " · 2-of-2 multisig" : ""}`;
+  } catch (e) { console.error(e); $("vTotal").textContent = "—"; toast("HyperEVM did not answer. The numbers will fill in on the next refresh.", true); }
+  try {
+    const [[meta, ctxs], mids, perp, spot] = await Promise.all([
+      hl({ type: "metaAndAssetCtxs" }), hl({ type: "allMids" }),
+      hl({ type: "clearinghouseState", user: C.strategy }), hl({ type: "spotClearinghouseState", user: C.strategy })]);
+    const k = meta.universe.findIndex(u => u.name === C.coin);
+    const apr = Number(ctxs[k].funding) * 24 * 365 * 100;
+    const f = $("vFund"); f.textContent = (apr > 0 ? "+" : "") + apr.toFixed(1) + "%"; f.className = "v mono " + (apr >= 0 ? "good" : "bad");
+    const p = (perp.assetPositions || []).find(x => x.position.coin === C.coin);
+    const short_ = p ? -Number(p.position.szi) : 0;
+    const b = (spot.balances || []).find(x => x.coin === C.coin); const long_ = b ? Number(b.total) : 0;
+    $("vBook").textContent = short_ > 0
+      ? `${long_.toFixed(2)} HYPE held · ${short_.toFixed(2)} HYPE short · HYPE $${Number(mids[C.coin]).toFixed(2)}`
+      : (apr > 0 ? "No hedge open · opens on the next check" : "No hedge open · waiting for positive funding");
+  } catch (e) { console.error(e); $("vBook").textContent = "Hyperliquid did not answer"; }
+  updateForm();
+}
+
+async function connect(){
+  if (!window.ethereum) { toast("No wallet found. Install Rabby or MetaMask, then reload this page.", true); return; }
+  try {
+    const p = new ethers.BrowserProvider(window.ethereum, "any");
+    await p.send("eth_requestAccounts", []);
+    S.signer = await p.getSigner(); S.me = await S.signer.getAddress();
+    $("acct").style.display = "flex"; $("acctAddr").textContent = short(S.me); $("connectBtn").style.display = "none"; $("connectHint").style.display = "none";
+    window.ethereum.on?.("accountsChanged", () => location.reload());
+    window.ethereum.on?.("chainChanged", () => location.reload());
+    await checkNet();
+  } catch (e) { toast(err(e), true); }
+}
+
+async function checkNet(){
+  const id = BigInt(await window.ethereum.request({ method: "eth_chainId" }));
+  const ok = id === C.chainId;
+  $("switchBtn").style.display = ok ? "none" : "inline-flex";
+  $("mine").style.display = ok ? "grid" : "none"; $("actCard").style.display = ok ? "block" : "none";
+  if (ok) loadMe(); else toast("Wrong network. Switch your wallet to HyperEVM.", true);
+}
+
+async function switchNet(){
+  try { await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: C.chainHex }] }); }
+  catch (e) {
+    const code = e?.code ?? e?.data?.originalError?.code;
+    if (code !== 4902) { toast(err(e), true); return; }
+    try {
+      await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{ chainId: C.chainHex, chainName: "HyperEVM",
+        nativeCurrency: { name: "HYPE", symbol: "HYPE", decimals: 18 }, rpcUrls: [C.rpc], blockExplorerUrls: [C.explorer] }] });
+    } catch (e2) { toast("Couldn't add HyperEVM automatically. Add it in your wallet, then retry.", true); }
+  }
+}
+
+async function loadMe(){
+  if (!S.me) return;
+  try {
+    const [bal, shares, maxDep] = await Promise.all([uR.balanceOf(S.me), vR.balanceOf(S.me), vR.maxDeposit(S.me)]);
+    const assets = shares > 0n ? await vR.convertToAssets(shares) : 0n;
+    Object.assign(S, { bal, shares, assets, maxDep });
+    $("sUsdc").textContent = usd(num(bal)); $("sShares").textContent = num(shares).toLocaleString("en-US", { maximumFractionDigits: 4 }); $("sWorth").textContent = usd(num(assets));
+  } catch (e) { console.error(e); }
+  updateForm();
+}
+
+function limit(){
+  if (S.mode === "dep") return S.bal < S.maxDep ? S.bal : S.maxDep;
+  return S.assets < S.idle ? S.assets : S.idle;
+}
+function parse(){ const v = $("amt").value.trim().replace(",", "."); if (!v) return null; try { const x = ethers.parseUnits(v, DEC); return x > 0n ? x : null; } catch { return undefined; } }
+
+function updateForm(){
+  if (!S.me || S.busy) return;
+  const dep = S.mode === "dep", max = limit(), go = $("goBtn"), h = $("limitHint");
+  $("amtLbl").textContent = dep ? "Amount to deposit, in USDC" : "Amount to withdraw, in USDC";
+  if (dep) h.textContent = S.bal === 0n ? "No USDC on HyperEVM in this wallet. Send some here first."
+    : S.maxDep < S.bal ? `You can deposit up to ${usd(num(max))}: the vault is near its cap.` : `You can deposit up to ${usd(num(max))}.`;
+  else h.textContent = S.shares === 0n ? "No pUSDC in this wallet yet, so nothing to withdraw."
+    : S.assets > S.idle ? `You can withdraw ${usd(num(max))} now. The rest of your position is on Hyperliquid and comes back as the agent returns funds.` : `You can withdraw up to ${usd(num(max))}.`;
+  const a = parse();
+  go.disabled = true;
+  if (a === undefined) go.textContent = "Enter a number";
+  else if (a === null) go.textContent = "Enter an amount";
+  else if (a > max) go.textContent = `More than the ${usd(num(max))} available`;
+  else { go.disabled = false; go.textContent = `${dep ? "Deposit" : "Withdraw"} ${num(a).toFixed(2)} USDC`; }
+}
+
+function setMode(m){ S.mode = m; $("tDep").setAttribute("aria-selected", m === "dep"); $("tWd").setAttribute("aria-selected", m === "wd"); $("amt").value = ""; $("goBtn").className = "btn full mt" + (m === "dep" ? " bronze" : ""); updateForm(); }
+
+async function act(){
+  const a = parse(); if (!a) return;
+  S.busy = true; const go = $("goBtn"); go.disabled = true;
+  try {
+    const vault = new ethers.Contract(C.vault, vaultAbi, S.signer);
+    let tx;
+    if (S.mode === "dep") {
+      const usdc = new ethers.Contract(C.usdc, usdcAbi, S.signer);
+      if ((await uR.allowance(S.me, C.vault)) < a) {
+        go.textContent = "Approve USDC in your wallet (1 of 2)"; toast("Approving exactly this amount of USDC…");
+        const ap = await usdc.approve(C.vault, a); await ap.wait();
+        await new Promise(r => setTimeout(r, 2500)); // let the load-balanced RPC catch up
+      }
+      go.textContent = "Confirm the deposit in your wallet"; toast("Depositing…");
+      tx = await vault.deposit(a, S.me);
+    } else {
+      go.textContent = "Confirm the withdrawal in your wallet"; toast("Withdrawing…");
+      tx = a >= S.assets - 1n ? await vault.redeem(S.shares, S.me, S.me) : await vault.withdraw(a, S.me, S.me);
+    }
+    go.textContent = "Waiting for HyperEVM…"; toast("Sent — " + txLink(tx.hash)); await tx.wait();
+    toast(`${S.mode === "dep" ? "Deposited" : "Withdrew"} ${num(a).toFixed(2)} USDC ✓ ` + txLink(tx.hash)); $("amt").value = "";
+  } catch (e) { toast(err(e), true); }
+  finally { S.busy = false; await loadVault(); await loadMe(); }
+}
+
+function err(e){
+  if (e?.code === "ACTION_REJECTED" || e?.code === 4001) return "You cancelled the request in your wallet. Nothing was sent.";
+  const m = e?.shortMessage || e?.info?.error?.message || e?.message || "Transaction failed";
+  if (/insufficient funds/i.test(m)) return "Your wallet needs a little HYPE on HyperEVM to pay the network fee.";
+  if (/ExceededMaxDeposit/i.test(m)) return "That is more than the vault can take under its cap. Lower the amount.";
+  if (/ExceededMax(Withdraw|Redeem)|InsufficientBalance/i.test(m)) return "The vault does not have that much cash right now. Withdraw a smaller amount.";
+  return m.length > 110 ? m.slice(0, 110) + "…" : m;
+}
+
+$("connectBtn").onclick = connect; $("switchBtn").onclick = switchNet; $("goBtn").onclick = act;
+$("tDep").onclick = () => setMode("dep"); $("tWd").onclick = () => setMode("wd");
+$("amt").oninput = updateForm;
+$("maxBtn").onclick = () => { $("amt").value = ethers.formatUnits(limit(), DEC); updateForm(); };
+if (window.ethereum) window.ethereum.request({ method: "eth_accounts" }).then(a => { if (a && a[0]) connect(); }).catch(() => {});
+loadVault(); setInterval(loadVault, 30000); setInterval(() => { if (S.me && !S.busy) loadMe(); }, 30000);
+</script>
+</body>
+</html>

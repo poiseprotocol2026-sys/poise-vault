@@ -30,11 +30,14 @@ flat to market price; the yield comes from funding, not direction.
 
 ## Website
 
-The site lives in `docs/` (plain HTML, no build step) and is served by GitHub Pages
-from `main` → `/docs`. `index.html` explains the vault and shows the live book;
-`app.html` lets anyone deposit and withdraw with Rabby or MetaMask on HyperEVM. Every
-number is read live from the vault and from Hyperliquid's public API. Addresses are in
-`docs/assets/poise.js`.
+`site/` is poise.fund (served by Netlify): `index.html` is the main page, `app.html` the
+mainnet deposit/withdraw app (`/app`), `testnet.html` the Sepolia demo (`/testnet`). Every
+number is read live from the vault on HyperEVM and from Hyperliquid's public API. To publish,
+drag the `site` folder onto the site's **Deploys** page on Netlify.
+
+## Security
+
+See [SECURITY-REVIEW.md](SECURITY-REVIEW.md): roles, findings, and one test per finding.
 
 ## Build & test
 

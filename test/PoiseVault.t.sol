@@ -268,4 +268,125 @@ contract PoiseVaultTest is Test {
         vm.expectRevert(PoiseVault.InvalidBps.selector);
         vault.setReportLimits(0, 10_001);
     }
+
+    // ------------------------------------------------------------------
+    // Internal security review (SECURITY-REVIEW.md): one test per finding
+    // ------------------------------------------------------------------
+
+    /// PV-01: whoever controls `strategy` controls every pulled dollar. When the operator
+    /// key is also the strategy address, a stolen operator key can move up to
+    /// maxDeployBps of the vault into its own custody. The buffer stays.
+    function test_Review_PV01_OperatorAsStrategyReachesDeployedFunds() public {
+        vm.startPrank(owner);
+        vault.setStrategy(operator);
+        vault.setMaxDeployBps(9_000);
+        vm.stopPrank();
+        _deposit(alice, 100 * ONE);
+
+        vm.prank(operator);
+        vault.pullToStrategy(90 * ONE);
+        assertEq(usdc.balanceOf(operator), 90 * ONE, "deployed funds sit with the operator key");
+        assertEq(usdc.balanceOf(address(vault)), 10 * ONE, "buffer stays in the vault");
+
+        vm.prank(operator);
+        vm.expectRevert(PoiseVault.ExceedsDeployCap.selector);
+        vault.pullToStrategy(1);
+    }
+
+    /// PV-02 (fixed): maxWithdraw / maxRedeem only promise what the vault can pay now.
+    function test_Review_PV02_MaxWithdrawCappedAtIdleCash() public {
+        vm.prank(owner);
+        vault.setMaxDeployBps(9_000);
+        _deposit(alice, 100 * ONE);
+        vm.prank(operator);
+        vault.pullToStrategy(90 * ONE);
+
+        assertEq(vault.maxWithdraw(alice), 10 * ONE);
+        assertEq(vault.maxRedeem(alice), vault.convertToShares(10 * ONE));
+
+        uint256 max = vault.maxWithdraw(alice);
+        vm.prank(alice);
+        vault.withdraw(max, alice, alice); // does not revert
+        assertEq(vault.maxWithdraw(alice), 0);
+
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.withdraw(1, alice, alice);
+    }
+
+    /// PV-02 (fixed): a small holder still gets their whole position when cash covers it.
+    function test_Review_PV02_SmallHolderUncapped() public {
+        _deposit(alice, 100 * ONE);
+        _deposit(bob, 5 * ONE);
+        vm.prank(operator);
+        vault.pullToStrategy(80 * ONE);
+        assertEq(vault.maxWithdraw(bob), 5 * ONE);
+        assertEq(vault.maxRedeem(bob), vault.balanceOf(bob));
+    }
+
+    /// PV-03 (fixed): ownership moves in two steps, so a wrong address cannot take it.
+    function test_Review_PV03_OwnershipNeedsAccept() public {
+        address safe = address(0x5AFE);
+        vm.prank(owner);
+        vault.transferOwnership(safe);
+        assertEq(vault.owner(), owner, "still the old owner until accepted");
+        assertEq(vault.pendingOwner(), safe);
+
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
+        vault.acceptOwnership();
+
+        vm.prank(safe);
+        vault.acceptOwnership();
+        assertEq(vault.owner(), safe);
+    }
+
+    /// PV-04: a depositor who sees a +1% report coming can deposit first and exit after.
+    /// The gain is bounded by maxReportChangeBps of the deployed part and by idle cash.
+    function test_Review_PV04_ReportFrontRunBounded() public {
+        PoiseVault v = _limitedVault(); // alice 100 USDC, all deployed; 1% per hour
+
+        vm.startPrank(bob); // deposits just before a known +1% report
+        usdc.approve(address(v), 100 * ONE);
+        uint256 shares = v.deposit(100 * ONE, bob);
+        vm.stopPrank();
+
+        vm.prank(operator);
+        v.reportStrategyAssets(101 * ONE); // +1% of the deployed 100
+
+        uint256 gain = v.convertToAssets(shares) - 100 * ONE;
+        assertLe(gain, ONE / 2 + 1, "bob gets at most his half of one 1% report");
+        assertLe(v.maxWithdraw(bob), usdc.balanceOf(address(v)), "exit limited to idle cash");
+    }
+
+    /// PV-05: with no strategy value on the books, a report cannot create value from zero.
+    function test_Review_PV05_ReportFromZeroBlocked() public {
+        PoiseVault v = new PoiseVault(IERC20(address(usdc)), owner, operator); // default limits
+        vm.warp(block.timestamp + 1 hours);
+        assertEq(v.strategyAssets(), 0);
+        vm.prank(operator);
+        vm.expectRevert(PoiseVault.ReportChangeTooLarge.selector);
+        v.reportStrategyAssets(1);
+    }
+
+    /// PV-06: first-depositor donation attack. OpenZeppelin's virtual share makes it lose
+    /// money for the attacker; the victim's rounding loss stays small.
+    function test_Review_PV06_DonationAttackUnprofitable() public {
+        PoiseVault v = new PoiseVault(IERC20(address(usdc)), owner, operator);
+        vm.startPrank(alice); // attacker
+        usdc.approve(address(v), 1);
+        v.deposit(1, alice);
+        usdc.transfer(address(v), 100 * ONE); // donation
+        vm.stopPrank();
+
+        vm.startPrank(bob); // victim
+        usdc.approve(address(v), 100 * ONE);
+        uint256 shares = v.deposit(100 * ONE, bob);
+        vm.stopPrank();
+
+        uint256 attackerOut = v.convertToAssets(v.balanceOf(alice));
+        assertLt(attackerOut, 100 * ONE + 1, "attacker does not get the donation back");
+        assertGt(v.convertToAssets(shares), 49 * ONE, "victim keeps most of the deposit");
+    }
 }
+

@@ -109,8 +109,12 @@ forge script script/DeployMainnet.s.sol:DeployMainnet \
 The vault deploy uses about 1.67M gas. HyperEVM's small blocks hold 2M gas, so keep the
 multiplier at 110: forge's default (130) asks for about 2.2M and is refused.
 
-`VAULT_OWNER` (optional) hands ownership to a Safe at the end of the same broadcast; the
-script refuses an address with no contract, so a typo cannot give the vault away.
+`VAULT_OWNER` (optional) starts handing ownership to a Safe at the end of the same
+broadcast; the script refuses an address with no contract, so a typo cannot give the vault
+away. Ownership is two-step (`Ownable2Step`): the deployer stays owner until the Safe calls
+`acceptOwnership()` (Safe app: New transaction → Transaction builder → the vault address →
+`acceptOwnership`, signed by both owners). Vaults deployed before this change (such as
+`0x371b…1Bc7`) used one-step ownership and are already owned by the Safe.
 
 The vault rate-limits `reportStrategyAssets`: one report per `reportCooldown` (1 hour) and
 at most `maxReportChangeBps` (1%) of change each. The agent waits for the cooldown and

@@ -6,6 +6,7 @@ import {ERC4626} from "@openzeppelin/contracts/token/ERC20/extensions/ERC4626.so
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
 /// @title PoiseVault
 /// @notice Minimal ERC-4626 vault for the Poise market-neutral strategy on Elysium.
@@ -27,7 +28,7 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 ///         takes the operator's number for the Hyperliquid position's value. Reading
 ///         that value directly from the position on-chain is the "Verify" end-state and
 ///         is NOT part of this contract yet.
-contract PoiseVault is ERC4626, Ownable {
+contract PoiseVault is ERC4626, Ownable2Step {
     using SafeERC20 for IERC20;
 
     uint256 private constant BPS = 10_000;
@@ -195,5 +196,22 @@ contract PoiseVault is ERC4626, Ownable {
     function maxMint(address receiver) public view override returns (uint256) {
         uint256 maxAssets = maxDeposit(receiver);
         return maxAssets == type(uint256).max ? type(uint256).max : previewDeposit(maxAssets);
+    }
+
+    // ---------------------------------------------------------------------
+    // Withdraw limits: only idle USDC can leave right away (ERC-4626 requires
+    // maxWithdraw/maxRedeem to return amounts that do not revert)
+    // ---------------------------------------------------------------------
+
+    function maxWithdraw(address owner_) public view override returns (uint256) {
+        uint256 own = super.maxWithdraw(owner_);
+        uint256 idle = IERC20(asset()).balanceOf(address(this));
+        return own < idle ? own : idle;
+    }
+
+    function maxRedeem(address owner_) public view override returns (uint256) {
+        uint256 own = super.maxRedeem(owner_);
+        uint256 idleShares = convertToShares(IERC20(asset()).balanceOf(address(this)));
+        return own < idleShares ? own : idleShares;
     }
 }
