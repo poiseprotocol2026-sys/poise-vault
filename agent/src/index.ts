@@ -11,7 +11,7 @@ const fromBase = (x: bigint): number => Number(x) / SCALE;
 async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
   const s = await strat.snapshot();
   console.log(
-    `[snap] mid=${s.mid} funding=${s.fundingBpsPerHour.toFixed(2)}bps/h ` +
+    `[snap] mid=${s.mid} spotMid=${s.spotMid} (${strat.spotPair}) funding=${s.fundingBpsPerHour.toFixed(2)}bps/h ` +
       `spotLong=${s.spotLong} perpShort=${s.perpShort} delta=${s.deltaCoin.toFixed(4)} nav=$${s.navUsd.toFixed(2)}`,
   );
 
