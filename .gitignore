@@ -1,0 +1,13 @@
+# Foundry
+out/
+cache/
+broadcast/
+lib/
+
+# Env & secrets
+.env
+.env.*
+*.key
+
+# OS / editor
+.DS_Store
