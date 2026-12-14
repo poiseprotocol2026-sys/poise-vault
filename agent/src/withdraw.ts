@@ -39,7 +39,8 @@ async function main(): Promise<void> {
     if (missing > 0) {
       let spot = (await bridge.coreSpotUsdc()).free;
       if (spot < missing + MARGIN) {
-        const fromPerp = Math.min(missing + MARGIN - spot, await bridge.perpWithdrawable());
+        // +1 cent: spotPerp rounds the amount down to whole cents.
+        const fromPerp = Math.min(missing + MARGIN + 0.01 - spot, await bridge.perpWithdrawable());
         if (fromPerp >= 1) {
           await bridge.spotPerp(fromPerp, false);
           spot = config.dryRun ? spot + fromPerp : (await bridge.coreSpotUsdc()).free;
