@@ -82,10 +82,31 @@ It starts with `DRY_RUN=true`: every order and vault transaction is logged, noth
 To trade for real, create a **Hyperliquid API wallet** (testnet UI → API), put its key in
 `HL_AGENT_KEY` and set `DRY_RUN=false`. See `agent/README.md` for what to check on testnet.
 
-## Going to mainnet later
+## Going to mainnet (HyperEVM)
 
-Use `script/Deploy.s.sol` with a **real** USDC address (`USDC_ADDRESS`, `VAULT_OWNER`,
-`VAULT_OPERATOR` env vars). `TestUSDC` and `DeployTestnet` are testnet-only.
+Use `script/DeployMainnet.s.sol`, **not** `Deploy.s.sol`: in PoiseVault a `depositCap` of 0
+means *unlimited*, and `DeployMainnet` sets a real cap, the strategy and `maxDeployBps` in the
+same broadcast. It also refuses a token whose symbol is not `USDC` or that does not have 6
+decimals. `TestUSDC` and `DeployTestnet` are testnet-only.
+
+| | |
+|---|---|
+| Chain ID | `999` |
+| RPC | `https://rpc.hyperliquid.xyz/evm` |
+| Gas token | HYPE (on HyperEVM) |
+
+Check the USDC address on Circle's page (https://developers.circle.com/stablecoins/usdc-contract-addresses,
+row HyperEVM) before deploying, then:
+
+```bash
+USDC_ADDRESS=<usdc on HyperEVM> VAULT_OPERATOR=<agent address> DEPOSIT_CAP_USDC=100 \
+forge script script/DeployMainnet.s.sol:DeployMainnet \
+  --rpc-url https://rpc.hyperliquid.xyz/evm --private-key <key> --broadcast \
+  --gas-estimate-multiplier 120
+```
+
+The vault deploy uses about 1.54M gas. HyperEVM's small blocks hold 2M gas, so keep the
+multiplier at 120: forge's default (130) asks for about 2.0M and can be refused.
 
 ## Safety
 
