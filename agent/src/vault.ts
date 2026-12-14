@@ -5,12 +5,18 @@ import { poiseVaultAbi, erc20Abi } from './abi.js';
 /** Thin ethers wrapper around the PoiseVault contract, signing as the operator. */
 export class Vault {
   readonly provider: ethers.JsonRpcProvider;
-  readonly signer: ethers.Wallet;
+  readonly wallet: ethers.Wallet;
+  // Tracks the nonce locally: two transactions sent back to back (approve, then use)
+  // would otherwise both get the same nonce from the RPC and the second is refused.
+  readonly signer: ethers.NonceManager;
+  readonly address: string;
   readonly contract: ethers.Contract;
 
   constructor() {
     this.provider = new ethers.JsonRpcProvider(config.rpcUrl);
-    this.signer = new ethers.Wallet(config.operatorKey, this.provider);
+    this.wallet = new ethers.Wallet(config.operatorKey, this.provider);
+    this.signer = new ethers.NonceManager(this.wallet);
+    this.address = this.wallet.address;
     this.contract = new ethers.Contract(config.vaultAddress, poiseVaultAbi, this.signer);
   }
 
@@ -53,6 +59,15 @@ export class Vault {
 
   async pullToStrategy(amountBase: bigint): Promise<void> {
     const tx = await this.contract.pullToStrategy(amountBase);
+    await tx.wait();
+  }
+
+  /** Signer = strategy: let the vault take `amountBase` back (needed by returnFromStrategy). */
+  async approveVault(amountBase: bigint): Promise<void> {
+    const token = await this.assetToken();
+    const current: bigint = await token.allowance(this.address, config.vaultAddress);
+    if (current >= amountBase) return;
+    const tx = await token.approve(config.vaultAddress, amountBase);
     await tx.wait();
   }
 
