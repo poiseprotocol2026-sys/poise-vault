@@ -18,9 +18,15 @@ function bool(name: string, fallback: boolean): boolean {
 }
 
 export const config = {
-  // --- Elysium / vault ---
+  // --- HyperEVM / vault ---
   rpcUrl: required('RPC_URL'),
+  // Operator key: marks NAV and pulls idle USDC to the fixed strategy address. It never
+  // holds funds, so it is the only vault key the 24/7 server needs.
   operatorKey: required('OPERATOR_PRIVATE_KEY'),
+  // Strategy (custody) key: owns the USDC on HyperEVM and the Hyperliquid account. Only
+  // for the manual commands on your own computer (`npm run fund`, `npm run withdraw`).
+  // Leave it OUT of the server: there the agent trades with HL_AGENT_KEY only.
+  strategyKey: process.env.STRATEGY_PRIVATE_KEY ?? '',
   vaultAddress: required('VAULT_ADDRESS'),
   usdcDecimals: num('USDC_DECIMALS', 6),
 

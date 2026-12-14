@@ -12,7 +12,12 @@ const fromBase = (x: bigint): number => Number(x) / SCALE;
 // Consecutive ticks with funding below MIN_FUNDING_BPS_PER_HOUR.
 let fundingBelowTicks = 0;
 
-async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): Promise<void> {
+/**
+ * `funds` reads the strategy's balances (always, if it could be set up); `mover` is the
+ * same bridge but only when this machine may move funds (BRIDGE=true and the strategy
+ * key is here). The 24/7 server has no strategy key, so it never moves money.
+ */
+async function tick(vault: Vault, strat: HyperliquidStrategy, funds?: Bridge, mover?: Bridge): Promise<void> {
   let s = await strat.snapshot();
   console.log(
     `[snap] mid=${s.mid} spotMid=${s.spotMid} (${strat.spotPair}) funding=${s.fundingBpsPerHour.toFixed(2)}bps/h basis=${s.basisBps.toFixed(0)}bps ` +
@@ -27,7 +32,7 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
   } else {
     // With the bridge on, the strategy also owns USDC on its way in: still on HyperEVM
     // or in the EVM → HyperCore escrow.
-    const inTransit = bridge ? (await bridge.evmUsdc()) + (await bridge.coreSpotUsdc()).escrow : 0;
+    const inTransit = funds ? (await funds.evmUsdc()) + (await funds.coreSpotUsdc()).escrow : 0;
     const value = s.navUsd + inTransit;
     if (config.dryRun) {
       console.log(`[dry-run] would report strategy at $${value.toFixed(2)}`);
@@ -60,7 +65,7 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
       try {
         await vault.pullToStrategy(deployable);
         console.log(`[deploy] pulled $${deployableUsd.toFixed(2)} of $${idleUsd.toFixed(2)} idle → strategy address`);
-        if (!bridge) console.log('[deploy] NOTE: BRIDGE is off — move these USDC onto Hyperliquid by hand');
+        if (!mover) console.log('[deploy] NOTE: move these USDC onto Hyperliquid from your computer: npm run fund');
       } catch (e) {
         console.warn('[deploy] pull skipped:', (e as Error).message);
       }
@@ -72,10 +77,10 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
   }
 
   // 2b) Bridge: USDC sitting on the strategy address on HyperEVM → Hyperliquid spot.
-  if (bridge) {
-    const evm = await bridge.evmUsdc();
+  if (mover) {
+    const evm = await mover.evmUsdc();
     if (evm >= MIN_BRIDGE_USD) {
-      await bridge.toCore(evm);
+      await mover.toCore(evm);
       if (!config.dryRun) s = await strat.snapshot();
     } else if (evm > 0) {
       console.log(`[bridge] $${evm.toFixed(2)} on HyperEVM, waiting for at least $${MIN_BRIDGE_USD}`);
@@ -123,10 +128,10 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
   const targetNotionalUsd = s.navUsd / 2;
   // Bridge: the perp short needs margin on the perp side. Top it up from spot USDC to
   // ~half the book, before the spot leg spends that USDC.
-  if (bridge) {
+  if (mover) {
     const need = targetNotionalUsd - s.perpEquity;
     if (need >= 1 && s.spotUsdc >= 1) {
-      await bridge.spotPerp(Math.min(need, s.spotUsdc), true);
+      await mover.spotPerp(Math.min(need, s.spotUsdc), true);
       if (!config.dryRun) s = await strat.snapshot();
     }
   }
@@ -139,12 +144,24 @@ async function main(): Promise<void> {
   const vault = new Vault();
   const strat = new HyperliquidStrategy();
   await strat.init();
-  let bridge: Bridge | undefined;
-  if (config.bridge) {
-    bridge = new Bridge(vault);
-    await bridge.init();
-  }
   console.log(`Poise agent → vault ${config.vaultAddress} on ${config.rpcUrl}`);
+  let funds: Bridge | undefined = new Bridge(vault);
+  try {
+    await funds.init();
+  } catch (e) {
+    if (config.bridge) throw e;
+    console.warn('  strategy balances not readable:', (e as Error).message);
+    funds = undefined;
+  }
+  const mover = config.bridge && funds?.canMove ? funds : undefined;
+  if (config.bridge && !mover) {
+    console.log('  BRIDGE=true but no strategy key here → no automatic fund moves (use npm run fund on your computer)');
+  }
+  const operator = await vault.contract.operator() as string;
+  console.log(`  operator key ${vault.address}${operator.toLowerCase() === vault.address.toLowerCase() ? '' : ` — NOT the vault's operator (${operator}): reports and pulls will fail`}`);
+  if (funds && vault.address.toLowerCase() === funds.address.toLowerCase()) {
+    console.warn('  WARNING: the operator key is also the strategy (custody) key. Give the vault a separate operator: npm run new-operator');
+  }
   console.log(
     `  book: long ${strat.spotSym} + short ${strat.perpSym} | dryRun=${config.dryRun} | testnet=${config.hlTestnet} | reportFromHl=${config.reportFromHl}`,
   );
@@ -158,7 +175,7 @@ async function main(): Promise<void> {
 
   do {
     try {
-      await tick(vault, strat, bridge);
+      await tick(vault, strat, funds, mover);
     } catch (e) {
       console.error('tick error:', (e as Error).message);
     }
@@ -168,7 +185,7 @@ async function main(): Promise<void> {
   // One pass done: stop the SDK's background timers and exit, so the terminal is
   // free again (the SDK keeps an asset-map refresh interval running otherwise).
   strat.close();
-  bridge?.close();
+  funds?.close();
   process.exit(0);
 }
 

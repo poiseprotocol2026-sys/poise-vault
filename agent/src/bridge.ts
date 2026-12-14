@@ -12,10 +12,13 @@ import type { Vault } from './vault.js';
  *   HyperCore → HyperEVM : spotSend of USDC to the USDC system address 0x2000…0000
  *   spot ↔ perp          : usdClassTransfer
  *
- * One address does it all: the strategy address on HyperEVM IS the Hyperliquid
- * account (HL_ACCOUNT_ADDRESS), and its key is OPERATOR_PRIVATE_KEY. Hyperliquid only
- * lets the account's own key move funds (an API wallet can trade but not transfer),
- * so these actions are signed with that key, never with HL_AGENT_KEY.
+ * The strategy address on HyperEVM IS the Hyperliquid account (HL_ACCOUNT_ADDRESS).
+ * Hyperliquid only lets the account's own key move funds (an API wallet can trade but
+ * not transfer), so moves are signed with STRATEGY_PRIVATE_KEY, never with HL_AGENT_KEY.
+ *
+ * Without that key the bridge is read-only: it can still read balances (for the NAV
+ * report), but every move throws. That is how the 24/7 server runs: it never holds the
+ * key that can move the money.
  */
 
 /** Circle CoreDepositWallet for native USDC, per network. */
@@ -45,40 +48,58 @@ export class Bridge {
   private usdcToken = ''; // "USDC:0x…" token id for spotSend
   private sdkInstance?: Hyperliquid;
   private readonly scale = 10 ** config.usdcDecimals;
+  private wallet?: ethers.NonceManager; // strategy signer; undefined = read-only
+  private strategyKey = '';
+  address = ''; // the strategy address (= the Hyperliquid account)
 
   constructor(private readonly vault: Vault) {}
 
-  get address(): string {
-    return this.vault.address;
+  /** True when this machine holds the strategy key and can move funds. */
+  get canMove(): boolean {
+    return this.wallet !== undefined;
   }
 
   /** Checks the setup and refuses to run on a wrong one (wrong key, wrong USDC, wrong account). */
   async init(): Promise<void> {
-    const signer = this.vault.signer;
     const [asset, strategy] = await Promise.all([
       this.vault.contract.asset() as Promise<string>,
       this.vault.contract.strategy() as Promise<string>,
     ]);
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-    if (!same(strategy, this.vault.address)) {
-      throw new Error(`BRIDGE needs OPERATOR_PRIVATE_KEY to be the vault's strategy (${strategy}), got ${this.vault.address}`);
+    this.address = strategy;
+    // The strategy key: STRATEGY_PRIVATE_KEY, or (older single-key setups) the operator
+    // key when it is the strategy too. Otherwise read-only.
+    for (const key of [config.strategyKey, config.operatorKey]) {
+      if (!key) continue;
+      const w = new ethers.Wallet(key, this.vault.provider);
+      if (same(w.address, strategy)) {
+        this.wallet = new ethers.NonceManager(w);
+        this.strategyKey = key;
+        break;
+      }
+      if (key === config.strategyKey) {
+        throw new Error(`STRATEGY_PRIVATE_KEY is for ${w.address}, but the vault's strategy is ${strategy}`);
+      }
     }
-    if (!same(config.hlAccount, this.vault.address)) {
-      throw new Error(`BRIDGE needs HL_ACCOUNT_ADDRESS = the strategy address ${this.vault.address}, got ${config.hlAccount}`);
+    if (!same(config.hlAccount, strategy)) {
+      throw new Error(`HL_ACCOUNT_ADDRESS must be the vault's strategy address ${strategy}, got ${config.hlAccount}`);
     }
+    const runner = this.wallet ?? this.vault.provider;
     const cdwAddr = config.coreDepositWallet || CORE_DEPOSIT_WALLET[config.hlTestnet ? 'testnet' : 'mainnet'];
-    this.cdw = new ethers.Contract(cdwAddr, coreDepositWalletAbi, signer);
+    this.cdw = new ethers.Contract(cdwAddr, coreDepositWalletAbi, runner);
     const cdwToken: string = await this.cdw.token();
     if (!same(cdwToken, asset)) {
       throw new Error(`CoreDepositWallet ${cdwAddr} is for token ${cdwToken}, but the vault's asset is ${asset}`);
     }
-    this.usdc = new ethers.Contract(asset, erc20Abi, signer);
+    this.usdc = new ethers.Contract(asset, erc20Abi, runner);
 
     const meta = await this.info<{ tokens: { name: string; index: number; tokenId: string }[] }>({ type: 'spotMeta' });
     const t = meta.tokens.find((x) => x.index === 0 && x.name === 'USDC');
     if (!t) throw new Error('USDC (token 0) not found in Hyperliquid spotMeta');
     this.usdcToken = `${t.name}:${t.tokenId}`;
-    console.log(`  bridge: ${this.vault.address} — HyperEVM USDC ${asset} ↔ HyperCore via ${cdwAddr}`);
+    console.log(
+      `  strategy ${strategy}: ${this.canMove ? 'key on this machine (can move funds)' : 'read-only (no strategy key here)'}`,
+    );
   }
 
   /** USDC the strategy address holds on HyperEVM (pulled from the vault, not yet bridged). */
@@ -115,6 +136,7 @@ export class Bridge {
       console.log(`[dry-run] would bridge $${usd.toFixed(2)} USDC HyperEVM → HyperCore spot`);
       return;
     }
+    this.needKey('bridge HyperEVM → HyperCore');
     const before = (await this.coreSpotUsdc()).free;
     const allowance: bigint = await this.usdc.allowance(this.address, await this.cdw.getAddress());
     if (allowance < amount) await (await this.usdc.approve(await this.cdw.getAddress(), amount)).wait();
@@ -142,6 +164,7 @@ export class Bridge {
       console.log(`[dry-run] would bridge $${rounded} USDC HyperCore spot → HyperEVM`);
       return;
     }
+    this.needKey('bridge HyperCore → HyperEVM');
     const before = await this.evmUsdc();
     const res = await this.sdk.exchange.spotTransfer(USDC_SYSTEM_ADDRESS, this.usdcToken, rounded.toString());
     if (res?.status !== 'ok') throw new Error(`spotSend rejected: ${JSON.stringify(res)}`);
@@ -166,20 +189,35 @@ export class Bridge {
       console.log(`[dry-run] would move ${what}`);
       return;
     }
+    this.needKey(`move ${what}`);
     const res = await this.sdk.exchange.transferBetweenSpotAndPerp(amt, toPerp);
     if (res?.status !== 'ok') throw new Error(`usdClassTransfer rejected: ${JSON.stringify(res)}`);
     console.log(`[bridge] moved ${what}`);
+  }
+
+  /** Signer = strategy: let the vault take `amountBase` back (needed by returnFromStrategy). */
+  async approveVault(amountBase: bigint): Promise<void> {
+    this.needKey('approve the vault');
+    const current: bigint = await this.usdc.allowance(this.address, config.vaultAddress);
+    if (current >= amountBase) return;
+    await (await this.usdc.approve(config.vaultAddress, amountBase)).wait();
+  }
+
+  private needKey(action: string): void {
+    if (!this.canMove) {
+      throw new Error(`cannot ${action}: STRATEGY_PRIVATE_KEY is not on this machine (run it from your own computer)`);
+    }
   }
 
   close(): void {
     this.sdkInstance?.disconnect();
   }
 
-  /** SDK signing with the account's own key (transfers are not allowed to API wallets). */
+  /** SDK signing with the strategy (account's own) key (transfers are not allowed to API wallets). */
   private get sdk(): Hyperliquid {
     if (!this.sdkInstance) {
       this.sdkInstance = new Hyperliquid({
-        privateKey: config.operatorKey,
+        privateKey: this.strategyKey,
         testnet: config.hlTestnet,
         enableWs: false,
       });
