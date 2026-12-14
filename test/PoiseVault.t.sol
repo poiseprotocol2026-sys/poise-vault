@@ -25,6 +25,7 @@ contract PoiseVaultTest is Test {
 
     address owner = address(0xA11CE);
     address operator = address(0xBEEF);
+    address strategy = address(0x57A7); // owner-governed custody / Hyperliquid router
     address alice = address(0xA1);
     address bob = address(0xB0B);
 
@@ -34,9 +35,15 @@ contract PoiseVaultTest is Test {
         usdc = new MockUSDC();
         vault = new PoiseVault(IERC20(address(usdc)), owner, operator);
 
+        // Owner wires up the strategy custody address and allows full deployment by default.
+        vm.startPrank(owner);
+        vault.setStrategy(strategy);
+        vault.setMaxDeployBps(10_000);
+        vm.stopPrank();
+
         usdc.mint(alice, 1_000 * ONE);
         usdc.mint(bob, 1_000 * ONE);
-        usdc.mint(operator, 1_000 * ONE); // for returns incl. profit
+        usdc.mint(strategy, 1_000 * ONE); // for returns incl. profit
     }
 
     function _deposit(address user, uint256 assets) internal returns (uint256 shares) {
@@ -53,18 +60,48 @@ contract PoiseVaultTest is Test {
         assertEq(usdc.balanceOf(address(vault)), 100 * ONE);
     }
 
-    function test_PullToStrategyKeepsNavFlat() public {
+    function test_PullSendsFundsToStrategyNotOperator() public {
         _deposit(alice, 100 * ONE);
         uint256 ppsBefore = vault.convertToAssets(ONE);
-        // (share price before the move)
 
         vm.prank(operator);
         vault.pullToStrategy(80 * ONE);
 
         assertEq(usdc.balanceOf(address(vault)), 20 * ONE, "idle reduced");
+        assertEq(usdc.balanceOf(strategy), 1_000 * ONE + 80 * ONE, "funds went to strategy");
+        assertEq(usdc.balanceOf(operator), 0, "operator never receives funds");
         assertEq(vault.strategyAssets(), 80 * ONE, "deployed at cost");
         assertEq(vault.totalAssets(), 100 * ONE, "NAV unchanged by the move");
         assertEq(vault.convertToAssets(ONE), ppsBefore, "share price unchanged");
+    }
+
+    function test_PullRevertsWithoutStrategy() public {
+        // Fresh vault with no strategy set.
+        PoiseVault v = new PoiseVault(IERC20(address(usdc)), owner, operator);
+        vm.prank(owner);
+        v.setMaxDeployBps(10_000);
+        vm.startPrank(alice);
+        usdc.approve(address(v), 100 * ONE);
+        v.deposit(100 * ONE, alice);
+        vm.stopPrank();
+
+        vm.prank(operator);
+        vm.expectRevert(PoiseVault.StrategyNotSet.selector);
+        v.pullToStrategy(ONE);
+    }
+
+    function test_PullRespectsDeployBuffer() public {
+        vm.prank(owner);
+        vault.setMaxDeployBps(8_000); // at most 80% may leave the vault
+
+        _deposit(alice, 100 * ONE);
+
+        vm.prank(operator);
+        vault.pullToStrategy(80 * ONE); // exactly 80% — ok
+
+        vm.prank(operator);
+        vm.expectRevert(PoiseVault.ExceedsDeployCap.selector);
+        vault.pullToStrategy(ONE); // would push deployed to 81% — reverts
     }
 
     function test_ReportIncreasesShareValue() public {
@@ -78,14 +115,11 @@ contract PoiseVaultTest is Test {
         vault.reportStrategyAssets(105 * ONE);
 
         assertEq(vault.totalAssets(), 105 * ONE);
-        // Alice's 100 shares are now worth ~105 USDC (±1 wei from ERC-4626 rounding).
         assertApproxEqAbs(vault.convertToAssets(100 * ONE), 105 * ONE, 1, "profit accrues to shares");
     }
 
     function test_SecondDepositAtHigherNavGetsFewerShares() public {
         _deposit(alice, 100 * ONE);
-        // Move the cash into the strategy, then mark it at 2x so NAV actually doubles.
-        // (Reporting alone would leave the 100 USDC idle on top, making NAV 300.)
         vm.startPrank(operator);
         vault.pullToStrategy(100 * ONE);
         vault.reportStrategyAssets(200 * ONE);
@@ -103,16 +137,15 @@ contract PoiseVaultTest is Test {
         vm.prank(operator);
         vault.reportStrategyAssets(110 * ONE); // +10 funding
 
-        // Operator returns cash so the vault can pay out.
-        vm.startPrank(operator);
+        // Strategy approves the vault; operator triggers the return.
+        vm.prank(strategy);
         usdc.approve(address(vault), 110 * ONE);
+        vm.prank(operator);
         vault.returnFromStrategy(110 * ONE);
-        vm.stopPrank();
 
         assertEq(vault.strategyAssets(), 0);
         assertEq(vault.totalAssets(), 110 * ONE);
 
-        // Read the balance first: vm.prank applies to the next call, which must be redeem.
         uint256 aliceShares = vault.balanceOf(alice);
         vm.prank(alice);
         uint256 assetsOut = vault.redeem(aliceShares, alice, alice);
@@ -144,5 +177,17 @@ contract PoiseVaultTest is Test {
         vm.prank(alice);
         vm.expectRevert();
         vault.setOperator(alice);
+    }
+
+    function test_OnlyOwnerSetsStrategy() public {
+        vm.prank(alice);
+        vm.expectRevert();
+        vault.setStrategy(alice);
+    }
+
+    function test_MaxDeployBpsCapped() public {
+        vm.prank(owner);
+        vm.expectRevert(PoiseVault.InvalidBps.selector);
+        vault.setMaxDeployBps(10_001);
     }
 }

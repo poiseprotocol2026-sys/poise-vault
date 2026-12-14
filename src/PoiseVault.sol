@@ -9,28 +9,48 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
 /// @title PoiseVault
 /// @notice Minimal ERC-4626 vault for the Poise market-neutral strategy on Elysium.
-///         Users deposit USDC and receive share tokens (pUSDC). An operator — the
-///         trading agent — moves idle USDC to the Hyperliquid strategy and marks the
+///         Users deposit USDC and receive share tokens (pUSDC). The trading agent
+///         (the `operator`) can move idle USDC toward the strategy and mark the
 ///         strategy's current value, which drives the share price (NAV).
-/// @dev    v1 is intentionally minimal. `strategyAssets` is reported by the operator;
-///         trustless on-chain verification of the Hyperliquid position (the "Verify"
-///         promise) is the next milestone and is NOT part of this contract yet.
-///         The operator can only move cash within the deposit/withdraw plumbing and
-///         mark value — it never holds user share tokens or vault ownership.
+/// @dev    Trust model, v1 (trust-minimized, not trustless):
+///         - The `operator` (agent hot key) can only TRIGGER moves and MARK value.
+///           It never receives vault funds and never holds shares or ownership.
+///         - Pulled funds go ONLY to `strategy`, an address set by the `owner`
+///           (intended to be a multisig or a constrained custody address), never to
+///           the operator. A compromised operator key cannot drain the vault.
+///         - `maxDeployBps` keeps a buffer of idle USDC in the vault so a fraction of
+///           deposits always stays withdrawable on-chain regardless of the strategy.
+///         Still trusted in v1 and tracked as the next milestone: `reportStrategyAssets`
+///         takes the operator's number for the Hyperliquid position's value. Reading
+///         that value directly from the position on-chain is the "Verify" end-state and
+///         is NOT part of this contract yet.
 contract PoiseVault is ERC4626, Ownable {
     using SafeERC20 for IERC20;
 
-    /// @notice Address allowed to move funds to/from the strategy and to mark its value.
+    uint256 private constant BPS = 10_000;
+
+    /// @notice Agent address allowed to trigger strategy moves and mark its value.
+    ///         Receives no funds — pulls are sent to `strategy`.
     address public operator;
+
+    /// @notice Owner-governed address that custodies strategy funds and routes them to
+    ///         Hyperliquid. Pulls go here; returns come from here. Not the operator.
+    address public strategy;
 
     /// @notice USDC value currently deployed in the strategy, as reported by the operator.
     ///         Counted into totalAssets() on top of the idle USDC held by the vault.
     uint256 public strategyAssets;
 
+    /// @notice Max share of totalAssets() that may be deployed to the strategy, in bps.
+    ///         The remainder stays as idle, withdrawable USDC. 0 = nothing may be pulled.
+    uint256 public maxDeployBps;
+
     /// @notice Maximum total assets the vault will accept (0 = uncapped).
     uint256 public depositCap;
 
     event OperatorSet(address indexed operator);
+    event StrategySet(address indexed strategy);
+    event MaxDeployBpsSet(uint256 bps);
     event DepositCapSet(uint256 cap);
     event PulledToStrategy(uint256 amount, uint256 strategyAssets);
     event ReturnedFromStrategy(uint256 amount, uint256 strategyAssets);
@@ -38,6 +58,9 @@ contract PoiseVault is ERC4626, Ownable {
 
     error NotOperator();
     error ZeroAddress();
+    error StrategyNotSet();
+    error ExceedsDeployCap();
+    error InvalidBps();
 
     modifier onlyOperator() {
         if (msg.sender != operator) revert NotOperator();
@@ -45,7 +68,7 @@ contract PoiseVault is ERC4626, Ownable {
     }
 
     /// @param usdc            The vault's underlying asset (USDC on Elysium).
-    /// @param initialOwner    Admin: sets operator, cap, and (later) fees.
+    /// @param initialOwner    Admin: sets operator, strategy, deploy cap, deposit cap.
     /// @param initialOperator The trading agent address.
     constructor(IERC20 usdc, address initialOwner, address initialOperator)
         ERC20("Poise USDC Vault", "pUSDC")
@@ -68,30 +91,35 @@ contract PoiseVault is ERC4626, Ownable {
     }
 
     // ---------------------------------------------------------------------
-    // Operator actions (the trading agent)
+    // Operator actions (the trading agent triggers; funds custody is `strategy`)
     // ---------------------------------------------------------------------
 
-    /// @notice Move idle USDC out of the vault to the operator, to be deployed on
-    ///         Hyperliquid. Accounted at cost: strategyAssets grows by `amount`, so
-    ///         totalAssets() (and therefore the share price) is unchanged by the move.
+    /// @notice Move idle USDC from the vault to the `strategy` address, to be deployed
+    ///         on Hyperliquid. Accounted at cost: strategyAssets grows by `amount`, so
+    ///         totalAssets() (and the share price) is unchanged by the move.
+    /// @dev    Reverts unless `strategy` is set and the deployed total stays within
+    ///         `maxDeployBps` of totalAssets() — keeping an idle, withdrawable buffer.
     function pullToStrategy(uint256 amount) external onlyOperator {
-        strategyAssets += amount;
-        IERC20(asset()).safeTransfer(operator, amount);
-        emit PulledToStrategy(amount, strategyAssets);
+        if (strategy == address(0)) revert StrategyNotSet();
+        uint256 newStrategyAssets = strategyAssets + amount;
+        if (newStrategyAssets > (totalAssets() * maxDeployBps) / BPS) revert ExceedsDeployCap();
+        strategyAssets = newStrategyAssets;
+        IERC20(asset()).safeTransfer(strategy, amount);
+        emit PulledToStrategy(amount, newStrategyAssets);
     }
 
-    /// @notice Return USDC from the strategy back into the vault. The operator must
-    ///         have approved the vault for `amount` first.
+    /// @notice Return USDC from the strategy back into the vault. The `strategy` address
+    ///         must have approved the vault for `amount` first.
     function returnFromStrategy(uint256 amount) external onlyOperator {
-        IERC20(asset()).safeTransferFrom(operator, address(this), amount);
+        IERC20(asset()).safeTransferFrom(strategy, address(this), amount);
         strategyAssets = amount >= strategyAssets ? 0 : strategyAssets - amount;
         emit ReturnedFromStrategy(amount, strategyAssets);
     }
 
     /// @notice Mark the strategy's current USDC value (mark-to-market, including the
-    ///         funding captured so far). This is what moves the NAV up over time.
-    /// @dev    v1 trusts the operator's number. The next milestone replaces this with
-    ///         a value read directly from the Hyperliquid position on-chain.
+    ///         funding captured so far). This is what moves the NAV over time.
+    /// @dev    v1 trusts the operator's number. The next milestone replaces this with a
+    ///         value read directly from the Hyperliquid position on-chain.
     function reportStrategyAssets(uint256 newStrategyAssets) external onlyOperator {
         strategyAssets = newStrategyAssets;
         emit StrategyReported(newStrategyAssets);
@@ -105,6 +133,18 @@ contract PoiseVault is ERC4626, Ownable {
         if (newOperator == address(0)) revert ZeroAddress();
         operator = newOperator;
         emit OperatorSet(newOperator);
+    }
+
+    function setStrategy(address newStrategy) external onlyOwner {
+        if (newStrategy == address(0)) revert ZeroAddress();
+        strategy = newStrategy;
+        emit StrategySet(newStrategy);
+    }
+
+    function setMaxDeployBps(uint256 bps) external onlyOwner {
+        if (bps > BPS) revert InvalidBps();
+        maxDeployBps = bps;
+        emit MaxDeployBpsSet(bps);
     }
 
     function setDepositCap(uint256 cap) external onlyOwner {

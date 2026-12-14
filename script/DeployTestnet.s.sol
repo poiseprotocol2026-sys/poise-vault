@@ -25,12 +25,15 @@ contract DeployTestnet is Script {
         usdc = new TestUSDC();
         vault = new PoiseVault(IERC20(address(usdc)), deployer, operator);
         vault.setDepositCap(100_000 * 1e6); // 100k test USDC cap
-        usdc.mint(deployer, 10_000 * 1e6); //  10k test USDC to play with
+        vault.setStrategy(deployer);        // custody/router: deployer while testing
+        vault.setMaxDeployBps(9_000);       // up to 90% deployable, 10% stays idle
+        usdc.mint(deployer, 10_000 * 1e6);  //  10k test USDC to play with
         vm.stopBroadcast();
 
         console2.log("TestUSDC:      ", address(usdc));
         console2.log("PoiseVault:    ", address(vault));
         console2.log("owner/deployer:", deployer);
         console2.log("operator:      ", operator);
+        console2.log("strategy:      ", deployer);
     }
 }
