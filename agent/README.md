@@ -45,6 +45,12 @@ Perp margin → spot → HyperEVM (spotSend to the USDC system address) → `app
 `returnFromStrategy`. Respects `DRY_RUN`. A plain amount only uses USDC that is free; to
 free more, close positions first (`all`).
 
+## Running 24/7 on Railway
+
+New service from this GitHub repo, **Root Directory** `agent`, **Start Command** `npm start`.
+Put every value of your `.env` in the service's **Variables** (the keys included; there is
+no `.env` file on the server). Only one agent may run at a time: stop the local one first.
+
 ## Trust model (matches the contract)
 
 - The agent signs with an **operator key** on Elysium and an **API agent key** on
