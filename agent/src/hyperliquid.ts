@@ -38,6 +38,16 @@ interface SpotClearinghouseState {
   balances: SpotBalance[];
 }
 
+/** Hyperliquid's minimum order value, in USD. */
+const MIN_ORDER_USD = 10;
+
+/** One entry of an order response's `statuses`. */
+interface OrderStatus {
+  error?: string;
+  filled?: { totalSz: string; avgPx: string; oid: number };
+  resting?: { oid: number };
+}
+
 export interface Snapshot {
   mid: number; // perp mid price
   spotMid: number; // mid of the <COIN>/USDC spot pair (can differ from the perp, esp. on testnet)
@@ -233,6 +243,14 @@ export class HyperliquidStrategy {
   ): Promise<number> {
     const size = this.roundSz(sym, sz);
     if (size <= 0) return 0;
+    // Hyperliquid rejects orders worth less than $10 (reduce-only closes excepted).
+    // Skip them instead of throwing, so one tiny leg can't block the rest of the tick.
+    if (!reduceOnly && size * refPx < MIN_ORDER_USD) {
+      console.log(
+        `[hl] skip ${isBuy ? 'BUY' : 'SELL'} ${size} ${sym}: $${(size * refPx).toFixed(2)} is below the $${MIN_ORDER_USD} minimum`,
+      );
+      return 0;
+    }
     const slip = config.maxSlippageBps / 10_000;
     const px = this.roundPx(sym, isBuy ? refPx * (1 + slip) : refPx * (1 - slip));
     const order = {
@@ -253,11 +271,21 @@ export class HyperliquidStrategy {
     // Whole-request failure: { status: 'err', response: '<reason>' }
     if (res?.status !== 'ok') throw new Error(`order rejected: ${JSON.stringify(res?.response ?? res)}`);
     const statuses =
-      (res.response as { data?: { statuses?: { error?: string }[] } } | undefined)?.data?.statuses ?? [];
+      (res.response as { data?: { statuses?: OrderStatus[] } } | undefined)?.data?.statuses ?? [];
     const err = statuses.find((s) => s?.error)?.error;
     if (err) throw new Error(`order rejected: ${err}`);
-    console.log(`[order] ${isBuy ? 'BUY' : 'SELL'} ${size} ${sym} @ ${px}`);
-    return size;
+    // An IOC fills what the book offers and cancels the rest: report the real fill.
+    const fill = statuses.find((s) => s?.filled)?.filled;
+    const filled = fill ? Number(fill.totalSz) : 0;
+    const side = isBuy ? 'BUY' : 'SELL';
+    if (filled + 1e-9 < size) {
+      console.warn(
+        `[order] ${side} ${sym}: filled ${filled} of ${size}${fill ? ` @ avg ${fill.avgPx}` : ''} (limit ${px}) — thin book, the rest is retried next tick`,
+      );
+    } else {
+      console.log(`[order] ${side} ${filled} ${sym} @ avg ${fill?.avgPx} (limit ${px})`);
+    }
+    return filled;
   }
 
   // --------------------------------------------------------------- strategy
