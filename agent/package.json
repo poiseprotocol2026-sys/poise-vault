@@ -1,0 +1,20 @@
+{
+  "name": "poise-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Trading agent for the Poise vault: keeps the on-chain NAV in sync and deploys idle USDC to the Hyperliquid delta-neutral strategy.",
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "once": "tsx src/index.ts --once",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "ethers": "^6.13.4"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}
