@@ -78,14 +78,18 @@ contract PoiseVaultTest is Test {
         vault.reportStrategyAssets(105 * ONE);
 
         assertEq(vault.totalAssets(), 105 * ONE);
-        // Alice's 100 shares are now worth ~105 USDC.
-        assertEq(vault.convertToAssets(100 * ONE), 105 * ONE, "profit accrues to shares");
+        // Alice's 100 shares are now worth ~105 USDC (±1 wei from ERC-4626 rounding).
+        assertApproxEqAbs(vault.convertToAssets(100 * ONE), 105 * ONE, 1, "profit accrues to shares");
     }
 
     function test_SecondDepositAtHigherNavGetsFewerShares() public {
         _deposit(alice, 100 * ONE);
-        vm.prank(operator);
-        vault.reportStrategyAssets(200 * ONE); // NAV doubled
+        // Move the cash into the strategy, then mark it at 2x so NAV actually doubles.
+        // (Reporting alone would leave the 100 USDC idle on top, making NAV 300.)
+        vm.startPrank(operator);
+        vault.pullToStrategy(100 * ONE);
+        vault.reportStrategyAssets(200 * ONE);
+        vm.stopPrank();
 
         uint256 bobShares = _deposit(bob, 100 * ONE);
         // Price per share doubled, so 100 USDC buys ~50 shares.
@@ -108,9 +112,11 @@ contract PoiseVaultTest is Test {
         assertEq(vault.strategyAssets(), 0);
         assertEq(vault.totalAssets(), 110 * ONE);
 
+        // Read the balance first: vm.prank applies to the next call, which must be redeem.
+        uint256 aliceShares = vault.balanceOf(alice);
         vm.prank(alice);
-        uint256 assetsOut = vault.redeem(vault.balanceOf(alice), alice, alice);
-        assertEq(assetsOut, 110 * ONE, "alice redeems principal + funding");
+        uint256 assetsOut = vault.redeem(aliceShares, alice, alice);
+        assertApproxEqAbs(assetsOut, 110 * ONE, 2, "alice redeems principal + funding");
     }
 
     function test_DepositCapEnforced() public {
