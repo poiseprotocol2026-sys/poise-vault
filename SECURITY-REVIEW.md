@@ -118,7 +118,7 @@ change is public on-chain.
 ## Operational checks
 
 - Safe `0xca66…d5F8`: owners `0x14f4…a88c` and `0x6a49…CE68`, threshold 2. Checked on-chain.
-- Vault owner is the Safe. Strategy is `0x31e9…3760`. Operator is a separate key used only by the agent (after the key split). Cap 100 USDC. Deploy cap 90%. Checked on-chain.
+- Vault owner is the Safe. Strategy is `0x31e9…3760`. Operator is `0xecc0…B75C`, a separate key used only by the agent (set by the Safe on 2026-12-14). Cap 100 USDC. Deploy cap 90%. Checked on-chain.
 - Previous vault `0x6d9c…29a6` is empty, owned by an EOA, and not used.
 - The agent runs only on Railway, with the operator key and the Hyperliquid API wallet key. The strategy key is only in the owner's local `.env`, never on Railway.
 
