@@ -270,8 +270,8 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
 <div id="intro">
   <div class="intro-core">
     <div class="intro-line"><span class="intro-node"></span></div>
-    <div class="intro-label mono" id="introLabel">INITIALIZING</div>
-    <div class="intro-pct mono" id="introPct">0%</div>
+    <div class="intro-label mono" id="introLabel">POISE</div>
+    <div class="intro-pct mono" id="introPct"></div>
   </div>
   <div class="intro-skip" id="introSkip">skip ↵</div>
 </div>
@@ -293,7 +293,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
   <div class="hero-photo" id="heroPhoto"></div>
   <canvas id="rig"></canvas>
   <div class="hero-grad"></div>
-  <div class="readout r-net"><div class="lbl">Net Δ</div><div class="val mono"><span id="netVal">0.00</span><span class="u">neutral</span></div><span class="state-tag" id="stateTag">LEVEL</span></div>
+  <div class="readout r-net"><div class="lbl">Net Δ</div><div class="val mono"><span id="netVal">…</span><span class="u">HYPE</span></div><span class="state-tag" id="stateTag">LEVEL</span></div>
   <div class="readout r-fund"><div class="lbl">Funding rate · per year</div><div class="val mono"><span id="fundVal">…</span></div><span class="state-tag" style="color:var(--bronze);border-color:var(--bronze-dim)">LIVE · HYPERLIQUID</span></div>
 
   <div class="hero-head">
@@ -552,9 +552,6 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
     shortExp+=((1-tilt*1.4)-shortExp)*Math.min(dt*4,1);
     funding+=dt*(18+Math.abs(marketTorque)*600);
     const net=(longExp-shortExp)*.5,dist=Math.abs(tilt)>.045||Math.abs(tiltVel)>.12;
-    if(netEl){const nv=(net*1.8).toFixed(2).replace('-0.00','0.00');netEl.textContent=nv;
-      
-      tagEl.textContent=dist?'REBALANCING':'LEVEL';tagEl.classList.toggle('hot',dist);}
     if(!reduce&&Math.random()<.5)spawn(Math.random()<.5?-1:1);
     draw(t0);requestAnimationFrame(frame);
   }
@@ -654,10 +651,10 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
   const intro=document.getElementById('intro'),lab=document.getElementById('introLabel'),pct=document.getElementById('introPct'),title=document.getElementById('title'),skip=document.getElementById('introSkip');
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){title.classList.add('go');return;}
   let done=false;
-  const steps=[[300,'INITIALIZING'],[900,'READING HYPERLIQUID'],[1700,'CALIBRATING'],[2500,'FINDING LEVEL']];
+  const steps=[[300,'POISE'],[1300,'MARKET-NEUTRAL'],[2300,'STAY LEVEL']];
   steps.forEach(([ms,txt])=>setTimeout(()=>{if(!done)lab.textContent=txt;},ms));
-  let p=0;const pint=setInterval(()=>{p=Math.min(100,p+Math.random()*9+3);pct.textContent=Math.floor(p)+'%';if(p>=100)clearInterval(pint);},110);
-  function finish(){if(done)return;done=true;clearInterval(pint);lab.textContent='LEVEL';pct.textContent='100%';
+  const pint=0;
+  function finish(){if(done)return;done=true;clearInterval(pint);lab.textContent='STAY LEVEL';
     setTimeout(()=>{intro.classList.add('gone');title.classList.add('go');},420);}
   const T=setTimeout(finish,3050);
   skip.addEventListener('click',()=>{clearTimeout(T);finish();});
@@ -706,6 +703,10 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
       g('pBook').textContent=usd(book);
       g('pFund').textContent=(apr>0?'+':'')+apr.toFixed(1)+'%';
       g('pState').textContent=flat?'● flat · waiting in USDC':'● live · Hyperliquid';
+      var hv=g('netVal'),ht=g('stateTag');
+      if(hv){hv.textContent=(Math.abs(net)<0.005?0:net).toFixed(2);
+        var off=!flat&&Math.abs(net)>0.05*Math.max(longH,shortH);
+        ht.textContent=flat?'FLAT':off?'REBALANCING':'LEVEL';ht.classList.toggle('hot',off);}
     }).catch(function(){g('pState').textContent='● live data unavailable';});
   }
   load();setInterval(load,60000);
