@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "dotenv": "^16.4.5",
-    "ethers": "^6.13.4"
+    "ethers": "^6.13.4",
+    "hyperliquid": "^1.7.7"
   },
   "devDependencies": {
     "tsx": "^4.19.2",
