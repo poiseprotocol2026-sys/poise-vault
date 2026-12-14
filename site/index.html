@@ -349,19 +349,16 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
   <h2 class="reveal d1">Watch it stay <em>flat</em>.</h2>
   <div class="vault">
     <div class="panel reveal d2">
-      <div class="panel-top"><span class="t">HYPE · Funding vault</span><span class="t" style="color:#CBA86C">● illustration</span></div>
-      <div class="net mono">Net Δ ≈ <span id="pNet">0.00</span></div>
+      <div class="panel-top"><span class="t">HYPE · Funding vault</span><span class="t" style="color:#CBA86C" id="pState">● live · Hyperliquid</span></div>
+      <div class="net mono" style="white-space:nowrap">Net Δ ≈ <span id="pNet">…</span><span style="font-size:.4em;color:var(--faint);margin-left:.4em">HYPE</span></div>
       <div class="legs">
-        <div class="leg long"><div class="k">Long leg</div><div class="v mono">+<span id="pLong">10,000</span></div></div>
-        <div class="leg short"><div class="k">Short leg</div><div class="v mono">−<span id="pShort">10,000</span></div></div>
+        <div class="leg long"><div class="k">Long leg · spot</div><div class="v mono">+<span id="pLong">…</span></div><div class="k" style="margin-top:6px" id="pLongUsd">HYPE</div></div>
+        <div class="leg short"><div class="k">Short leg · perp</div><div class="v mono">−<span id="pShort">…</span></div><div class="k" style="margin-top:6px" id="pShortUsd">HYPE</div></div>
       </div>
-      <svg class="spark" id="spark" viewBox="0 0 320 46" preserveAspectRatio="none"></svg>
-      <div class="presets">
-        <div class="chip" data-amt="1000">$1k</div><div class="chip on" data-amt="10000">$10k</div><div class="chip" data-amt="25000">$25k</div><div class="chip" data-amt="100000">$100k</div>
-      </div>
-      <div class="verified"><span class="pulse"></span> Illustration of the delta-neutral mechanism — live on-chain figures below in Verify</div>
+      <div class="legs"><div class="leg"><div class="k">Book value</div><div class="v mono" id="pBook" style="color:var(--text)">…</div></div><div class="leg"><div class="k">Funding · per year</div><div class="v mono" id="pFund" style="color:var(--text)">…</div></div></div>
+      <div class="verified"><span class="pulse"></span> <span>Live from the strategy account on Hyperliquid · <a href="https://app.hyperliquid.xyz/explorer/address/0x31e94df57baA147Ddb6023061641C87A56763760" target="_blank" rel="noopener" style="color:inherit">0x31e9…3760 ↗</a></span></div>
     </div>
-    <div class="reveal d3"><p class="lead" style="margin-top:0">Pick a size and the book scales with it — the long and short legs move together so the net stays near zero. No yield fantasy: the funding rate at the top of this page is read live from Hyperliquid. Just the rate, live.</p></div>
+    <div class="reveal d3"><p class="lead" style="margin-top:0">These are the vault's real positions, read live from its Hyperliquid account: HYPE held at spot on one side, the same size shorted on the perp on the other. Price moves cancel out, and the short earns funding while it is positive. When funding stays negative for an hour, the agent closes both legs and the book waits in USDC. No yield fantasy: just the rate, live.</p></div>
   </div>
 </section>
 <div class="divider"></div>
@@ -542,7 +539,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
   let nextEv=0;
   function market(t){marketTorque+=(Math.random()-.5)*.00024;marketTorque*=.985;if(t>nextEv){nextEv=t+1.6+Math.random()*2.4;marketTorque+=(Math.random()-.5)*.016;}}
   const $=id=>document.getElementById(id);
-  const netEl=$('netVal'),fundEl=$('fundVal'),tagEl=$('stateTag'),pNet=$('pNet'),lNet=$('lNet'),lFund=$('lFund');
+  const netEl=$('netVal'),fundEl=$('fundVal'),tagEl=$('stateTag'),lNet=$('lNet'),lFund=$('lFund');
   const fmt=n=>n.toLocaleString('en-US');
   let last=performance.now(),t0=0;
   function frame(now){
@@ -555,7 +552,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
     shortExp+=((1-tilt*1.4)-shortExp)*Math.min(dt*4,1);
     funding+=dt*(18+Math.abs(marketTorque)*600);
     const net=(longExp-shortExp)*.5,dist=Math.abs(tilt)>.045||Math.abs(tiltVel)>.12;
-    if(netEl){const nv=(net*1.8).toFixed(2).replace('-0.00','0.00');netEl.textContent=nv;pNet.textContent=nv;
+    if(netEl){const nv=(net*1.8).toFixed(2).replace('-0.00','0.00');netEl.textContent=nv;
       
       tagEl.textContent=dist?'REBALANCING':'LEVEL';tagEl.classList.toggle('hot',dist);}
     if(!reduce&&Math.random()<.5)spawn(Math.random()<.5?-1:1);
@@ -586,11 +583,7 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
   document.querySelectorAll('.step').forEach(s=>s.addEventListener('pointermove',e=>{const r=s.getBoundingClientRect();s.style.setProperty('--mx',(e.clientX-r.left)+'px');s.style.setProperty('--my',(e.clientY-r.top)+'px');}));
 
   /* vault */
-  const chips=document.querySelectorAll('.chip'),pLong=$('pLong'),pShort=$('pShort');
-  chips.forEach(c=>c.addEventListener('click',()=>{chips.forEach(x=>x.classList.remove('on'));c.classList.add('on');pLong.textContent=fmt(+c.dataset.amt);pShort.textContent=fmt(+c.dataset.amt);}));
-  const spark=$('spark');let sp=[];for(let i=0;i<40;i++)sp.push(23+Math.sin(i*.4)*8+(Math.random()-.5)*5);
-  function ds(){spark.innerHTML='<polyline points="'+sp.map((v,i)=>i/39*320+','+v).join(' ')+'" fill="none" stroke="#5B8CFF" stroke-width="1.5" opacity=".9"/>';}
-  ds();setInterval(()=>{sp.shift();sp.push(23+Math.sin(Date.now()/900)*8+(Math.random()-.5)*6);ds();},1200);
+
 })();
 
 /* ===== KINETIC TYPE: reactive variable-weight title ===== */
@@ -681,6 +674,39 @@ footer{border-top:1px solid var(--line);margin-top:30px;padding:60px clamp(20px,
       .then(function(d){var i=d[0].universe.findIndex(function(u){return u.name==='HYPE';});
         var apr=Number(d[1][i].funding)*24*365*100; el.textContent=(apr>0?'+':'')+apr.toFixed(1)+'%';})
       .catch(function(){el.textContent='—';});
+  }
+  load();setInterval(load,60000);
+})();
+</script>
+<script>
+/* The vault panel: the strategy's real book, read live from Hyperliquid. */
+(function(){
+  var ACC="0x31e94df57baA147Ddb6023061641C87A56763760",API="https://api.hyperliquid.xyz/info";
+  function q(body){return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json();});}
+  function g(id){return document.getElementById(id);}
+  function n(x,d){return Number(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});}
+  function usd(x){return '$'+n(x,2);}
+  function load(){
+    Promise.all([q({type:'spotClearinghouseState',user:ACC}),q({type:'clearinghouseState',user:ACC}),q({type:'allMids'}),q({type:'metaAndAssetCtxs'})]).then(function(r){
+      var spot=r[0],perp=r[1],mids=r[2],ctx=r[3];
+      var bal=function(c){var b=spot.balances.find(function(x){return x.coin===c;});return b?Number(b.total):0;};
+      var longH=bal('HYPE'),usdc=bal('USDC');
+      var pos=perp.assetPositions.find(function(p){return p.position.coin==='HYPE';});
+      var shortH=pos?Math.max(0,-Number(pos.position.szi)):0;
+      var spotPx=Number(mids['@107']),perpPx=Number(mids['HYPE']);
+      var book=Number(perp.marginSummary.accountValue)+usdc+longH*spotPx;
+      var i=ctx[0].universe.findIndex(function(u){return u.name==='HYPE';});
+      var apr=Number(ctx[1][i].funding)*24*365*100;
+      var flat=shortH<0.005;
+      var net=flat?0:longH-shortH;
+      g('pLong').textContent=n(flat?0:longH,2);g('pShort').textContent=n(shortH,2);
+      g('pNet').textContent=(Math.abs(net)<0.005?0:net).toFixed(2);
+      g('pLongUsd').textContent='HYPE · '+usd((flat?0:longH)*spotPx);
+      g('pShortUsd').textContent='HYPE · '+usd(shortH*perpPx);
+      g('pBook').textContent=usd(book);
+      g('pFund').textContent=(apr>0?'+':'')+apr.toFixed(1)+'%';
+      g('pState').textContent=flat?'● flat · waiting in USDC':'● live · Hyperliquid';
+    }).catch(function(){g('pState').textContent='● live data unavailable';});
   }
   load();setInterval(load,60000);
 })();
