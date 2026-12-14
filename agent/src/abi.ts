@@ -3,6 +3,7 @@ export const poiseVaultAbi = [
   'function asset() view returns (address)',
   'function totalAssets() view returns (uint256)',
   'function strategyAssets() view returns (uint256)',
+  'function maxDeployBps() view returns (uint256)',
   'function operator() view returns (address)',
   'function pullToStrategy(uint256 amount)',
   'function returnFromStrategy(uint256 amount)',

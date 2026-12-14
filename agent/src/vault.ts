@@ -25,6 +25,24 @@ export class Vault {
     return token.balanceOf(config.vaultAddress);
   }
 
+  /**
+   * USDC that may be pulled right now without breaking the vault's deploy cap:
+   * min(idle, totalAssets * maxDeployBps / 10_000 - strategyAssets).
+   * Mirrors the check in PoiseVault.pullToStrategy, so a pull of this size never
+   * reverts with ExceedsDeployCap.
+   */
+  async deployableBase(): Promise<bigint> {
+    const [idle, total, deployed, bps] = await Promise.all([
+      this.idleBase(),
+      this.totalAssets(),
+      this.strategyAssets(),
+      this.contract.maxDeployBps() as Promise<bigint>,
+    ]);
+    const cap = (total * bps) / 10_000n;
+    const room = cap > deployed ? cap - deployed : 0n;
+    return idle < room ? idle : room;
+  }
+
   async strategyAssets(): Promise<bigint> {
     return this.contract.strategyAssets();
   }

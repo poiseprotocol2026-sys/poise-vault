@@ -11,8 +11,12 @@ export const config = {
   operatorKey: required('OPERATOR_PRIVATE_KEY'),
   vaultAddress: required('VAULT_ADDRESS'),
 
+  // Mark the strategy on-chain from the Hyperliquid account value. Off by default:
+  // only turn it on once the pulled USDC actually sits in that Hyperliquid account,
+  // otherwise an unrelated HL balance would be written into the vault's NAV.
+  reportFromHl: process.env.REPORT_FROM_HL === 'true',
   hlApiUrl: process.env.HL_API_URL ?? 'https://api.hyperliquid-testnet.xyz',
-  hlAccount: required('HL_ACCOUNT_ADDRESS'),
+  hlAccount: process.env.REPORT_FROM_HL === 'true' ? required('HL_ACCOUNT_ADDRESS') : (process.env.HL_ACCOUNT_ADDRESS ?? ''),
 
   deployThresholdUsd: Number(process.env.DEPLOY_THRESHOLD_USD ?? '50'),
   pollSeconds: Number(process.env.POLL_SECONDS ?? '60'),
