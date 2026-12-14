@@ -60,6 +60,10 @@ export const config = {
   // If the perp funding rate (per hour) drops below this, the short is unwound: you'd be
   // paying funding instead of earning it. In bps per hour. 0 = break-even, go flat below it.
   minFundingBpsPerHour: num('MIN_FUNDING_BPS_PER_HOUR', 0),
+  // ...but only after it stayed below for this many ticks in a row (60 × 60 s = 1 hour),
+  // so a short negative spell doesn't make the agent pay fees to close and reopen.
+  // 1 = close on the first tick below (needed for `npm run once`).
+  fundingConfirmTicks: Math.max(1, num('FUNDING_CONFIRM_TICKS', 60)),
 
   // --- Loop ---
   pollSeconds: num('POLL_SECONDS', 60),

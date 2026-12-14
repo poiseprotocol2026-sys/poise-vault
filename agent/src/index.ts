@@ -9,6 +9,9 @@ const SCALE = 10 ** config.usdcDecimals;
 const toBase = (usd: number): bigint => BigInt(Math.max(0, Math.round(usd * SCALE)));
 const fromBase = (x: bigint): number => Number(x) / SCALE;
 
+// Consecutive ticks with funding below MIN_FUNDING_BPS_PER_HOUR.
+let fundingBelowTicks = 0;
+
 async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): Promise<void> {
   let s = await strat.snapshot();
   console.log(
@@ -79,13 +82,27 @@ async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): 
     console.log('[funding] rate unknown → holding, no orders this tick');
     return;
   }
+  // Funding flips sign often for short spells. Closing costs fees on both legs (and
+  // reopening costs them again), far more than a short negative spell does, so only
+  // go flat once funding has stayed below the floor for FUNDING_CONFIRM_TICKS ticks
+  // in a row. Meanwhile: hold, no new orders.
   if (s.fundingBpsPerHour < config.minFundingBpsPerHour) {
+    fundingBelowTicks++;
+    if (fundingBelowTicks < config.fundingConfirmTicks) {
+      console.log(
+        `[funding] ${s.fundingBpsPerHour.toFixed(2)}bps/h below min (${config.minFundingBpsPerHour}), ` +
+          `${fundingBelowTicks}/${config.fundingConfirmTicks} ticks → holding, no new orders`,
+      );
+      return;
+    }
     console.log(
-      `[funding] ${s.fundingBpsPerHour.toFixed(2)}bps/h below min (${config.minFundingBpsPerHour}) → going flat, not paying to stay in`,
+      `[funding] ${s.fundingBpsPerHour.toFixed(2)}bps/h below min (${config.minFundingBpsPerHour}) for ` +
+        `${fundingBelowTicks} ticks → going flat, not paying to stay in`,
     );
     await strat.closeAll();
     return;
   }
+  fundingBelowTicks = 0;
 
   // Conservative sizing: ~half the capital long at spot, ~half as perp margin for the
   // short (≈1x leverage → low liquidation risk). Net delta stays ≈ 0.

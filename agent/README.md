@@ -26,8 +26,9 @@ vault never pays to stay in.
    moved to perp until the perp side holds about half the book, as margin for the short.
 3. **Manage the hedge** — if funding ≥ `MIN_FUNDING_BPS_PER_HOUR`, rebalances the two legs
    back to delta-neutral (conservative: ~half capital long at spot, ~half as perp margin at
-   ≈1x leverage). A spot buy is capped by the USDC in the spot wallet. If funding drops
-   below the floor, flattens the book. Two safety stops, which hold the book as it is
+   ≈1x leverage). A spot buy is capped by the USDC in the spot wallet. If funding stays
+   below the floor for `FUNDING_CONFIRM_TICKS` ticks in a row (default 60, about an hour),
+   flattens the book; until then it holds. Two safety stops, which hold the book as it is
    (no orders) for that tick: the funding rate could not be read, or the spot and perp
    prices are more than `MAX_BASIS_BPS` apart (default 100 = 1%).
 
