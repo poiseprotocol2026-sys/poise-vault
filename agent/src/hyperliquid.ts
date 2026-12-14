@@ -39,7 +39,8 @@ interface SpotClearinghouseState {
 }
 
 export interface Snapshot {
-  mid: number;
+  mid: number; // perp mid price
+  spotMid: number; // mid of the <COIN>/USDC spot pair (can differ from the perp, esp. on testnet)
   fundingBpsPerHour: number;
   spotLong: number; // coin units held at spot
   perpShort: number; // coin units shorted on perp
@@ -57,6 +58,8 @@ export class HyperliquidStrategy {
   private szDec = new Map<string, number>();
   private pxDec = new Map<string, number>();
   private usdcSpotCoin = 'USDC';
+  // Key of the <COIN>/USDC spot pair in allMids / l2Book (e.g. "@1035"), set by init().
+  spotPair = '';
 
   constructor() {
     this.coin = config.strategyCoin;
@@ -117,13 +120,20 @@ export class HyperliquidStrategy {
       this.szDec.set(this.perpSym, perp.szDecimals);
       this.pxDec.set(this.perpSym, Math.max(0, 6 - perp.szDecimals)); // perp: 6 - szDecimals
     }
-    // Spot metadata: { tokens: [{ name, szDecimals }], universe: [{ name }] }
-    const spot = await this.info<{ tokens: { name: string; szDecimals: number }[] }>({ type: 'spotMeta' });
+    // Spot metadata: { tokens: [{ name, szDecimals, index }], universe: [{ name, tokens: [base, quote], index }] }
+    const spot = await this.info<{
+      tokens: { name: string; szDecimals: number; index: number }[];
+      universe: { name: string; tokens: number[]; index: number }[];
+    }>({ type: 'spotMeta' });
     const tok = spot.tokens?.find((t) => t.name === this.coin);
     if (tok) {
       this.szDec.set(this.spotSym, tok.szDecimals);
       this.pxDec.set(this.spotSym, Math.max(0, 8 - tok.szDecimals)); // spot: 8 - szDecimals
+      const usdc = spot.tokens.find((t) => t.name === this.usdcSpotCoin);
+      const pair = spot.universe?.find((u) => u.tokens[0] === tok.index && u.tokens[1] === usdc?.index);
+      if (pair) this.spotPair = pair.name.startsWith('@') || pair.name.includes('/') ? pair.name : `@${pair.index}`;
     }
+    if (!this.spotPair) console.warn(`[hl] could not find the ${this.coin}/USDC spot pair`);
     if (!this.szDec.has(this.perpSym) || !this.szDec.has(this.spotSym)) {
       console.warn(
         `[hl] could not resolve szDecimals for ${this.coin}; confirm it has both a perp and spot market on ${config.hlTestnet ? 'testnet' : 'mainnet'}.`,
@@ -131,11 +141,14 @@ export class HyperliquidStrategy {
     }
   }
 
-  async midPrice(): Promise<number> {
+  /** Perp mid and spot-pair mid. The spot leg must be priced off its own book. */
+  async midPrices(): Promise<{ mid: number; spotMid: number }> {
     const mids = await this.info<Record<string, string>>({ type: 'allMids' });
     const v = mids[this.coin] ?? mids[this.perpSym];
     if (v == null) throw new Error(`no mid price for ${this.coin}`);
-    return Number(v);
+    const sv = this.spotPair ? mids[this.spotPair] : undefined;
+    if (sv == null) throw new Error(`no spot mid price for ${this.coin}/USDC (${this.spotPair || 'pair not found'})`);
+    return { mid: Number(v), spotMid: Number(sv) };
   }
 
   /** Current perp funding rate, converted to basis points per hour. */
@@ -157,8 +170,8 @@ export class HyperliquidStrategy {
   }
 
   async snapshot(): Promise<Snapshot> {
-    const [mid, fundingBpsPerHour, perp, spot] = await Promise.all([
-      this.midPrice(),
+    const [{ mid, spotMid }, fundingBpsPerHour, perp, spot] = await Promise.all([
+      this.midPrices(),
       this.fundingBpsPerHour().catch(() => 0),
       this.perpState(),
       this.spotState(),
@@ -173,10 +186,11 @@ export class HyperliquidStrategy {
     const spotUsdc = Number(spot.balances.find((b) => b.coin === this.usdcSpotCoin)?.total ?? 0);
 
     const perpEquity = Number(perp.marginSummary.accountValue);
-    const navUsd = perpEquity + spotUsdc + spotLong * mid;
+    const navUsd = perpEquity + spotUsdc + spotLong * spotMid;
 
     return {
       mid,
+      spotMid,
       fundingBpsPerHour,
       spotLong,
       perpShort,
@@ -253,7 +267,7 @@ export class HyperliquidStrategy {
     //    the spot wallet, at the worst-case (slippage) price, or Hyperliquid rejects it.
     let spotDiff = targetSize - s.spotLong;
     if (spotDiff > 0) {
-      const maxBuy = s.spotUsdc / (s.mid * (1 + config.maxSlippageBps / 10_000));
+      const maxBuy = s.spotUsdc / (s.spotMid * (1 + config.maxSlippageBps / 10_000));
       if (spotDiff > maxBuy) {
         console.log(
           `[hl] spot wallet has $${s.spotUsdc.toFixed(2)} USDC: buying ${maxBuy.toFixed(4)} instead of ${spotDiff.toFixed(4)} ${this.coin}`,
@@ -263,7 +277,7 @@ export class HyperliquidStrategy {
     }
     let sent = 0;
     if (Math.abs(spotDiff) > tol) {
-      sent = await this.marketOrder(this.spotSym, spotDiff > 0, Math.abs(spotDiff), false, s.mid);
+      sent = await this.marketOrder(this.spotSym, spotDiff > 0, Math.abs(spotDiff), false, s.spotMid);
     }
 
     // 2) Perp short → match the spot leg so net delta returns to ~0. Live: re-read the
@@ -281,7 +295,7 @@ export class HyperliquidStrategy {
   /** Flatten both legs completely (before returning cash to the vault). */
   async closeAll(): Promise<void> {
     const s = await this.snapshot();
-    if (s.spotLong > 0) await this.marketOrder(this.spotSym, false, s.spotLong, false, s.mid); // sell spot
+    if (s.spotLong > 0) await this.marketOrder(this.spotSym, false, s.spotLong, false, s.spotMid); // sell spot
     if (s.perpShort > 0) await this.marketOrder(this.perpSym, true, s.perpShort, true, s.mid); // cover short
   }
 }
