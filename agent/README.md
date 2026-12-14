@@ -35,9 +35,13 @@ vault never pays to stay in.
 `DRY_RUN=true` (the default) logs every step and sends nothing: no Hyperliquid orders and no
 vault transactions. It needs no `HL_AGENT_KEY`.
 
-## Bringing USDC back to the vault (`BRIDGE=true`)
+## Moving money: only from your own computer
+
+These need `STRATEGY_PRIVATE_KEY` (the key of the strategy address = the Hyperliquid account),
+which lives only in your local `.env`, never on the server:
 
 ```bash
+npm run fund               # USDC pulled by the agent → Hyperliquid (spot, then half to perp)
 npm run withdraw -- 50     # send $50 back to the vault
 npm run withdraw -- all    # close the book, then send everything back
 ```
@@ -49,15 +53,19 @@ free more, close positions first (`all`).
 ## Running 24/7 on Railway
 
 New service from this GitHub repo, **Root Directory** `agent`, **Start Command** `npm start`.
-Put every value of your `.env` in the service's **Variables** (the keys included; there is
-no `.env` file on the server). Only one agent may run at a time: stop the local one first.
+Put the values of your `.env` in the service's **Variables** (there is no `.env` file on the
+server), **except `STRATEGY_PRIVATE_KEY`**: that key never goes on the server. Only one agent may run at a time: stop the local one first.
 
 ## Trust model (matches the contract)
 
-- The agent signs with an **operator key** on Elysium and an **API agent key** on
+- The server signs with an **operator key** on HyperEVM and an **API agent key** on
   Hyperliquid. Neither can withdraw user funds: on-chain, `pullToStrategy` only sends to the
   owner-set `strategy` address; on Hyperliquid, an API agent wallet can trade but not withdraw.
-- Keep both keys out of git. They live only in your `.env` / your host's secret store.
+- The **strategy key** (it holds the money) is never on the server. An older setup where the
+  operator was also the strategy is split once with `npm run new-operator` on your computer:
+  it moves the old key to `STRATEGY_PRIVATE_KEY`, makes a new operator key, sends it a little
+  HYPE for gas and prints the Safe transaction `setOperator(new)`.
+- Keep every key out of git. They live only in your `.env` / your host's secret store.
 
 ## Setup
 

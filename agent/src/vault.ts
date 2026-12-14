@@ -62,15 +62,6 @@ export class Vault {
     await tx.wait();
   }
 
-  /** Signer = strategy: let the vault take `amountBase` back (needed by returnFromStrategy). */
-  async approveVault(amountBase: bigint): Promise<void> {
-    const token = await this.assetToken();
-    const current: bigint = await token.allowance(this.address, config.vaultAddress);
-    if (current >= amountBase) return;
-    const tx = await token.approve(config.vaultAddress, amountBase);
-    await tx.wait();
-  }
-
   async returnFromStrategy(amountBase: bigint): Promise<void> {
     const tx = await this.contract.returnFromStrategy(amountBase);
     await tx.wait();

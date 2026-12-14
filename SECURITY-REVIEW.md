@@ -23,7 +23,7 @@ Review of the Poise smart contract and of how it is run in production, done by t
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| PV-01 | High | The operator key is also the strategy custody key | Open: fix on the roadmap |
+| PV-01 | High | The operator key is also the strategy custody key | Mitigated: keys split, the server holds no custody key |
 | PV-02 | Medium | `maxWithdraw` / `maxRedeem` promised more than the vault could pay | Fixed in code |
 | PV-03 | Low | One-step ownership transfer | Fixed in code |
 | PV-04 | Low | Deposits can front-run a known positive report | Accepted, bounded |
@@ -44,10 +44,20 @@ reported value moves at most 1% per hour.
 
 Test: `test_Review_PV01_OperatorAsStrategyReachesDeployedFunds`.
 
-Fix (next milestone): the agent keeps only a Hyperliquid **API wallet**, which can trade and
-cannot withdraw. The Hyperliquid account and the `strategy` address move under multisig
-control, so moving money out of Hyperliquid needs the multisig. Until then the vault is
-capped at 100 USDC.
+Fix (key split, `npm run new-operator`): the vault gets a **separate operator key**, set by the
+Safe with `setOperator`. The 24/7 server now holds only two keys, and neither can move money:
+
+- the operator key: it can mark NAV (1% per hour at most) and pull idle USDC to the fixed
+  `strategy` address, which the Safe sets;
+- the Hyperliquid **API wallet** key: it can trade the account and cannot withdraw from it.
+
+The strategy key (`0x31e9…3760`, the Hyperliquid account) stays only on the owner's computer.
+Money moves are manual commands run there: `npm run fund` (HyperEVM → Hyperliquid) and
+`npm run withdraw` (Hyperliquid → vault). The agent refuses to move funds without that key.
+
+What is left (Medium): the strategy key is still one key, on one computer. The next step is to
+put the Hyperliquid account under a multisig too, so a withdrawal from it needs two signatures.
+Raise the cap step by step, not all at once, until then.
 
 ### PV-02 (Medium): withdraw limits promised more than the vault could pay (fixed)
 
@@ -108,11 +118,13 @@ change is public on-chain.
 ## Operational checks
 
 - Safe `0xca66…d5F8`: owners `0x14f4…a88c` and `0x6a49…CE68`, threshold 2. Checked on-chain.
-- Vault owner is the Safe. Operator and strategy are `0x31e9…3760`. Cap 100 USDC. Deploy cap 90%. Checked on-chain.
+- Vault owner is the Safe. Strategy is `0x31e9…3760`. Operator is a separate key used only by the agent (after the key split). Cap 100 USDC. Deploy cap 90%. Checked on-chain.
 - Previous vault `0x6d9c…29a6` is empty, owned by an EOA, and not used.
-- The agent runs only on Railway. Keys live only in Railway variables and the owner's local `.env`.
+- The agent runs only on Railway, with the operator key and the Hyperliquid API wallet key. The strategy key is only in the owner's local `.env`, never on Railway.
 
 ## Result
 
-The contract itself has no open issue above Low. The main risk is operational (PV-01): one hot
-key controls the deployed funds. Fixing PV-01 is the condition for raising the 100 USDC cap.
+The contract itself has no open issue above Low. The main operational risk (PV-01) is mitigated:
+the server that runs 24/7 holds no key that can move money. What remains is that the strategy key
+is a single key on the owner's computer; a multisig on the Hyperliquid account removes it. Raise
+the 100 USDC cap in steps.

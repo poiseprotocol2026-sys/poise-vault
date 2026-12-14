@@ -26,6 +26,9 @@ async function main(): Promise<void> {
   await strat.init();
   const bridge = new Bridge(vault);
   await bridge.init();
+  if (!bridge.canMove && !config.dryRun) {
+    throw new Error('STRATEGY_PRIVATE_KEY (the strategy key) is needed here: run this on your own computer');
+  }
   console.log(`Withdraw ${all ? 'everything' : `$${want}`} → vault ${config.vaultAddress} | dryRun=${config.dryRun}`);
 
   try {
@@ -60,7 +63,7 @@ async function main(): Promise<void> {
     if (config.dryRun) {
       console.log(`[dry-run] would approve and returnFromStrategy($${back.toFixed(2)})`);
     } else {
-      await vault.approveVault(base);
+      await bridge.approveVault(base);
       await vault.returnFromStrategy(base);
       console.log(`[withdraw] returned $${back.toFixed(2)} to the vault`);
     }
