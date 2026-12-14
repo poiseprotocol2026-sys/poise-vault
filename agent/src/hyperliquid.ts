@@ -58,6 +58,7 @@ export interface Snapshot {
   deltaCoin: number; // spotLong - perpShort (target 0)
   navUsd: number; // total strategy value in USD (perp equity + spot holdings)
   spotUsdc: number; // USDC in the spot wallet (what a spot buy can spend)
+  perpEquity: number; // perp account value (margin + PnL of the short)
 }
 
 export class HyperliquidStrategy {
@@ -217,6 +218,7 @@ export class HyperliquidStrategy {
       deltaCoin: spotLong - perpShort,
       navUsd,
       spotUsdc,
+      perpEquity,
     };
   }
 

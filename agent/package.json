@@ -7,7 +7,8 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "once": "tsx src/index.ts --once",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "withdraw": "tsx src/withdraw.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.5",

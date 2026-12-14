@@ -21,6 +21,9 @@ vault never pays to stay in.
    to move it to the vault's `strategy` address. Pullable = idle USDC capped so the vault
    keeps its `maxDeployBps` buffer (90% deployable with `DeployTestnet`), so the pull never
    reverts with `ExceedsDeployCap`.
+   With `BRIDGE=true` (vault on HyperEVM) the USDC on the strategy address is then sent to
+   the Hyperliquid account's spot wallet (Circle's `CoreDepositWallet`), and spot USDC is
+   moved to perp until the perp side holds about half the book, as margin for the short.
 3. **Manage the hedge** — if funding ≥ `MIN_FUNDING_BPS_PER_HOUR`, rebalances the two legs
    back to delta-neutral (conservative: ~half capital long at spot, ~half as perp margin at
    ≈1x leverage). A spot buy is capped by the USDC in the spot wallet. If funding drops
@@ -30,6 +33,17 @@ vault never pays to stay in.
 
 `DRY_RUN=true` (the default) logs every step and sends nothing: no Hyperliquid orders and no
 vault transactions. It needs no `HL_AGENT_KEY`.
+
+## Bringing USDC back to the vault (`BRIDGE=true`)
+
+```bash
+npm run withdraw -- 50     # send $50 back to the vault
+npm run withdraw -- all    # close the book, then send everything back
+```
+
+Perp margin → spot → HyperEVM (spotSend to the USDC system address) → `approve` →
+`returnFromStrategy`. Respects `DRY_RUN`. A plain amount only uses USDC that is free; to
+free more, close positions first (`all`).
 
 ## Trust model (matches the contract)
 
@@ -71,7 +85,8 @@ Only after a clean testnet run (orders fill, delta stays ≈ 0, NAV tracks) move
 
 ## Still open (next milestones)
 
-- **Custody bridge:** moving USDC from the vault's `strategy` address on Elysium onto the
-  Hyperliquid account is not automated here — it's the custody/bridge design step.
+- **Bridge custody:** with `BRIDGE=true` the strategy address is a plain wallet whose key
+  sits in the agent's `.env`, and that key can move the funds on Hyperliquid. Fine for a
+  small, owner-only start; before outside deposits, move custody to a contract or multisig.
 - **Trustless NAV:** `reportStrategyAssets` is the agent's number in v1. Reading the position
   value directly from Hyperliquid on-chain is the end-state for the "Verify" promise.

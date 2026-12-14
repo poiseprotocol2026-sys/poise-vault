@@ -1,6 +1,7 @@
 import { config } from './config.js';
 import { Vault } from './vault.js';
 import { HyperliquidStrategy } from './hyperliquid.js';
+import { Bridge, MIN_BRIDGE_USD } from './bridge.js';
 
 const runOnce = process.argv.includes('--once');
 const SCALE = 10 ** config.usdcDecimals;
@@ -8,8 +9,8 @@ const SCALE = 10 ** config.usdcDecimals;
 const toBase = (usd: number): bigint => BigInt(Math.max(0, Math.round(usd * SCALE)));
 const fromBase = (x: bigint): number => Number(x) / SCALE;
 
-async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
-  const s = await strat.snapshot();
+async function tick(vault: Vault, strat: HyperliquidStrategy, bridge?: Bridge): Promise<void> {
+  let s = await strat.snapshot();
   console.log(
     `[snap] mid=${s.mid} spotMid=${s.spotMid} (${strat.spotPair}) funding=${s.fundingBpsPerHour.toFixed(2)}bps/h basis=${s.basisBps.toFixed(0)}bps ` +
       `spotLong=${s.spotLong} perpShort=${s.perpShort} delta=${s.deltaCoin.toFixed(4)} nav=$${s.navUsd.toFixed(2)}`,
@@ -20,20 +21,26 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
   //    sits in that Hyperliquid account.
   if (!config.reportFromHl) {
     console.log('[report] off (REPORT_FROM_HL is not true) — strategy kept at cost');
-  } else if (config.dryRun) {
-    console.log(`[dry-run] would report strategy at $${s.navUsd.toFixed(2)}`);
   } else {
-    try {
-      await vault.reportStrategyAssets(toBase(s.navUsd));
-      console.log(`[report] strategy marked at $${s.navUsd.toFixed(2)}`);
-    } catch (e) {
-      console.warn('[report] skipped:', (e as Error).message);
+    // With the bridge on, the strategy also owns USDC on its way in: still on HyperEVM
+    // or in the EVM → HyperCore escrow.
+    const inTransit = bridge ? (await bridge.evmUsdc()) + (await bridge.coreSpotUsdc()).escrow : 0;
+    const value = s.navUsd + inTransit;
+    if (config.dryRun) {
+      console.log(`[dry-run] would report strategy at $${value.toFixed(2)}`);
+    } else {
+      try {
+        await vault.reportStrategyAssets(toBase(value));
+        console.log(`[report] strategy marked at $${value.toFixed(2)}`);
+      } catch (e) {
+        console.warn('[report] skipped:', (e as Error).message);
+      }
     }
   }
 
   // 2) Deploy fresh deposits once the pullable amount passes the threshold.
   //    Pullable = idle USDC, capped so the vault keeps its maxDeployBps idle buffer.
-  //    (Bridging those USDC onto Hyperliquid is the separate custody step, not automated yet.)
+  //    With BRIDGE=true they are then moved onto Hyperliquid (step 2b).
   const idleUsd = fromBase(await vault.idleBase());
   const deployable = await vault.deployableBase();
   const deployableUsd = fromBase(deployable);
@@ -44,7 +51,7 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
       try {
         await vault.pullToStrategy(deployable);
         console.log(`[deploy] pulled $${deployableUsd.toFixed(2)} of $${idleUsd.toFixed(2)} idle → strategy address`);
-        console.log('[deploy] NOTE: moving these USDC onto Hyperliquid is the custody/bridge step (not automated yet)');
+        if (!bridge) console.log('[deploy] NOTE: BRIDGE is off — move these USDC onto Hyperliquid by hand');
       } catch (e) {
         console.warn('[deploy] pull skipped:', (e as Error).message);
       }
@@ -53,6 +60,17 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
     console.log(
       `[idle] $${idleUsd.toFixed(2)} idle, $${deployableUsd.toFixed(2)} deployable — below threshold ($${config.deployThresholdUsd})`,
     );
+  }
+
+  // 2b) Bridge: USDC sitting on the strategy address on HyperEVM → Hyperliquid spot.
+  if (bridge) {
+    const evm = await bridge.evmUsdc();
+    if (evm >= MIN_BRIDGE_USD) {
+      await bridge.toCore(evm);
+      if (!config.dryRun) s = await strat.snapshot();
+    } else if (evm > 0) {
+      console.log(`[bridge] $${evm.toFixed(2)} on HyperEVM, waiting for at least $${MIN_BRIDGE_USD}`);
+    }
   }
 
   // 3) Manage the hedge.
@@ -80,6 +98,15 @@ async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
     return;
   }
   const targetNotionalUsd = s.navUsd / 2;
+  // Bridge: the perp short needs margin on the perp side. Top it up from spot USDC to
+  // ~half the book, before the spot leg spends that USDC.
+  if (bridge) {
+    const need = targetNotionalUsd - s.perpEquity;
+    if (need >= 1 && s.spotUsdc >= 1) {
+      await bridge.spotPerp(Math.min(need, s.spotUsdc), true);
+      if (!config.dryRun) s = await strat.snapshot();
+    }
+  }
   if (targetNotionalUsd > 0) {
     await strat.rebalanceTo(targetNotionalUsd);
   }
@@ -89,6 +116,11 @@ async function main(): Promise<void> {
   const vault = new Vault();
   const strat = new HyperliquidStrategy();
   await strat.init();
+  let bridge: Bridge | undefined;
+  if (config.bridge) {
+    bridge = new Bridge(vault);
+    await bridge.init();
+  }
   console.log(`Poise agent → vault ${config.vaultAddress} on ${config.rpcUrl}`);
   console.log(
     `  book: long ${strat.spotSym} + short ${strat.perpSym} | dryRun=${config.dryRun} | testnet=${config.hlTestnet} | reportFromHl=${config.reportFromHl}`,
@@ -103,7 +135,7 @@ async function main(): Promise<void> {
 
   do {
     try {
-      await tick(vault, strat);
+      await tick(vault, strat, bridge);
     } catch (e) {
       console.error('tick error:', (e as Error).message);
     }
@@ -113,6 +145,7 @@ async function main(): Promise<void> {
   // One pass done: stop the SDK's background timers and exit, so the terminal is
   // free again (the SDK keeps an asset-map refresh interval running otherwise).
   strat.close();
+  bridge?.close();
   process.exit(0);
 }
 

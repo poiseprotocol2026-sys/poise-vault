@@ -108,6 +108,14 @@ forge script script/DeployMainnet.s.sol:DeployMainnet \
 The vault deploy uses about 1.54M gas. HyperEVM's small blocks hold 2M gas, so keep the
 multiplier at 120: forge's default (130) asks for about 2.0M and can be refused.
 
+### Running the agent on the HyperEVM vault
+
+In `agent/.env`: `RPC_URL=https://rpc.hyperliquid.xyz/evm`, `VAULT_ADDRESS=<vault>`,
+`HL_API_URL=https://api.hyperliquid.xyz`, `HL_TESTNET=false`, `BRIDGE=true`,
+`HL_ACCOUNT_ADDRESS=<the strategy address>`, and `HL_AGENT_KEY` = an API wallet approved by
+that account on app.hyperliquid.xyz. The first USDC that reaches a new Hyperliquid account
+pays a 1 USDC account fee. Keep `DRY_RUN=true` for the first runs.
+
 ## Safety
 
 - Use a fresh throwaway wallet for testnet, never your main one.

@@ -5,6 +5,7 @@ export const poiseVaultAbi = [
   'function strategyAssets() view returns (uint256)',
   'function maxDeployBps() view returns (uint256)',
   'function operator() view returns (address)',
+  'function strategy() view returns (address)',
   'function pullToStrategy(uint256 amount)',
   'function returnFromStrategy(uint256 amount)',
   'function reportStrategyAssets(uint256 newStrategyAssets)',
@@ -12,5 +13,7 @@ export const poiseVaultAbi = [
 
 export const erc20Abi = [
   'function balanceOf(address) view returns (uint256)',
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function approve(address spender, uint256 amount) returns (bool)',
   'function decimals() view returns (uint8)',
 ];

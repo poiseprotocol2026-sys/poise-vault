@@ -29,6 +29,12 @@ export const config = {
   // default: turn it on only once the pulled USDC actually sits in HL_ACCOUNT_ADDRESS,
   // otherwise an unrelated Hyperliquid balance would move the vault's share price.
   reportFromHl: bool('REPORT_FROM_HL', false),
+  // Move USDC automatically between the strategy address on HyperEVM and the Hyperliquid
+  // account (HyperCore). Needs: vault strategy = HL_ACCOUNT_ADDRESS = the address of
+  // OPERATOR_PRIVATE_KEY, and the vault on HyperEVM. Off by default.
+  bridge: bool('BRIDGE', false),
+  // Circle CoreDepositWallet override (default: the official one for HL_TESTNET).
+  coreDepositWallet: process.env.CORE_DEPOSIT_WALLET ?? '',
   hlApiUrl: process.env.HL_API_URL ?? 'https://api.hyperliquid-testnet.xyz',
   hlTestnet: bool('HL_TESTNET', true),
   // API agent (sub-)wallet key that signs exchange actions. NEVER the owner key.
