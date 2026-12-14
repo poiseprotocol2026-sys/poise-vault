@@ -1,3 +1,4 @@
+import { ethers } from 'ethers';
 import { Hyperliquid } from 'hyperliquid';
 import { config } from './config.js';
 
@@ -63,9 +64,28 @@ export class HyperliquidStrategy {
     this.spotSym = `${this.coin}-SPOT`;
   }
 
+  /**
+   * Address of the API agent wallet that signs orders. Throws a clear error when
+   * HL_AGENT_KEY is missing or malformed (the SDK would only warn and then fail later
+   * with "placeOrder is not a function").
+   */
+  static agentAddress(): string {
+    const raw = config.hlAgentKey.trim();
+    if (!raw) throw new Error('HL_AGENT_KEY is empty: it is required to send orders (DRY_RUN=false)');
+    const key = raw.startsWith('0x') ? raw : `0x${raw}`;
+    if (!/^0x[0-9a-fA-F]{64}$/.test(key)) {
+      throw new Error(
+        `HL_AGENT_KEY is not a valid private key: expected 0x + 64 hex characters, got ${key.length - 2} characters` +
+          (/^0x[0-9a-fA-F]{40}$/.test(key) ? ' (that looks like an ADDRESS, not a private key)' : '') +
+          '. Check for quotes, spaces or a partial copy.',
+      );
+    }
+    return new ethers.Wallet(key).address;
+  }
+
   private get sdk(): Hyperliquid {
     if (!this.sdkInstance) {
-      if (!config.hlAgentKey) throw new Error('HL_AGENT_KEY is required to send orders (DRY_RUN=false)');
+      HyperliquidStrategy.agentAddress(); // fail fast with a readable reason
       this.sdkInstance = new Hyperliquid({
         privateKey: config.hlAgentKey,
         walletAddress: config.hlAccount,

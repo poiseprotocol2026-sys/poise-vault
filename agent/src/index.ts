@@ -82,6 +82,10 @@ async function main(): Promise<void> {
   );
   if (config.dryRun) {
     console.log('  DRY_RUN is ON — orders and vault transactions are logged but NOT sent. Set DRY_RUN=false to trade.');
+  } else {
+    // Check the signer before trading, and show it so it can be matched with the
+    // API wallet authorized in the Hyperliquid UI (More → API).
+    console.log(`  HL signer (API wallet): ${HyperliquidStrategy.agentAddress()} → trading for ${config.hlAccount}`);
   }
 
   do {
