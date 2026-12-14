@@ -55,9 +55,17 @@ The strategy key (`0x31e9…3760`, the Hyperliquid account) stays only on the ow
 Money moves are manual commands run there: `npm run fund` (HyperEVM → Hyperliquid) and
 `npm run withdraw` (Hyperliquid → vault). The agent refuses to move funds without that key.
 
-What is left (Medium): the strategy key is still one key, on one computer. The next step is to
-put the Hyperliquid account under a multisig too, so a withdrawal from it needs two signatures.
-Raise the cap step by step, not all at once, until then.
+What is left (Medium): the strategy key is still one key, on one computer.
+
+Hyperliquid's native multi-sig does not fit this account, so it is not used. Per Hyperliquid's
+docs (HyperCore → Multi-sig), once an account is converted "all its actions must be sent via
+multi-sig", so every order would need the threshold of signatures and the agent could no longer
+trade alone. The docs also warn that the HyperEVM side of the address stays controlled by the
+original key and that multi-sig users "should not interact with the HyperEVM", which the vault's
+strategy address does by design.
+
+The next step is to move the strategy key to a hardware wallet (a new strategy address set by the
+Safe, funds moved once). Raise the cap step by step, not all at once, until then.
 
 ### PV-02 (Medium): withdraw limits promised more than the vault could pay (fixed)
 
@@ -126,5 +134,5 @@ change is public on-chain.
 
 The contract itself has no open issue above Low. The main operational risk (PV-01) is mitigated:
 the server that runs 24/7 holds no key that can move money. What remains is that the strategy key
-is a single key on the owner's computer; a multisig on the Hyperliquid account removes it. Raise
-the 100 USDC cap in steps.
+is a single key on the owner's computer; moving it to a hardware wallet is the next step (Hyperliquid's
+native multi-sig would stop the agent from trading, see PV-01). Raise the 100 USDC cap in steps.
