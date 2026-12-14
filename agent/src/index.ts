@@ -1,50 +1,92 @@
 import { config } from './config.js';
 import { Vault } from './vault.js';
-import { accountValueUsd } from './hyperliquid.js';
+import { HyperliquidStrategy } from './hyperliquid.js';
 
 const runOnce = process.argv.includes('--once');
 const SCALE = 10 ** config.usdcDecimals;
 
-const toBase = (usd: number): bigint => BigInt(Math.round(usd * SCALE));
+const toBase = (usd: number): bigint => BigInt(Math.max(0, Math.round(usd * SCALE)));
 const fromBase = (x: bigint): number => Number(x) / SCALE;
 
-async function tick(vault: Vault): Promise<void> {
+async function tick(vault: Vault, strat: HyperliquidStrategy): Promise<void> {
+  const s = await strat.snapshot();
+  console.log(
+    `[snap] mid=${s.mid} funding=${s.fundingBpsPerHour.toFixed(2)}bps/h ` +
+      `spotLong=${s.spotLong} perpShort=${s.perpShort} delta=${s.deltaCoin.toFixed(4)} nav=$${s.navUsd.toFixed(2)}`,
+  );
+
   // 1) Keep the on-chain NAV honest: mark the strategy at its live Hyperliquid value.
   //    Only when enabled (REPORT_FROM_HL=true), i.e. once the strategy's USDC really
   //    sits in that Hyperliquid account.
-  if (config.reportFromHl) {
+  if (!config.reportFromHl) {
+    console.log('[report] off (REPORT_FROM_HL is not true) — strategy kept at cost');
+  } else if (config.dryRun) {
+    console.log(`[dry-run] would report strategy at $${s.navUsd.toFixed(2)}`);
+  } else {
     try {
-      const hlValue = await accountValueUsd();
-      await vault.reportStrategyAssets(toBase(hlValue));
-      console.log(`[report] strategy marked at $${hlValue.toFixed(2)}`);
+      await vault.reportStrategyAssets(toBase(s.navUsd));
+      console.log(`[report] strategy marked at $${s.navUsd.toFixed(2)}`);
     } catch (e) {
       console.warn('[report] skipped:', (e as Error).message);
     }
-  } else {
-    console.log('[report] off (REPORT_FROM_HL is not true) — strategy kept at cost');
   }
 
   // 2) Deploy fresh deposits once the pullable amount passes the threshold.
   //    Pullable = idle USDC, capped so the vault keeps its maxDeployBps idle buffer.
+  //    (Bridging those USDC onto Hyperliquid is the separate custody step, not automated yet.)
   const idleUsd = fromBase(await vault.idleBase());
   const deployable = await vault.deployableBase();
   const deployableUsd = fromBase(deployable);
   if (deployable > 0n && deployableUsd >= config.deployThresholdUsd) {
-    console.log(`[deploy] $${idleUsd.toFixed(2)} idle, $${deployableUsd.toFixed(2)} within cap → pulling to strategy`);
-    await vault.pullToStrategy(deployable);
-    // NEXT: bridge to Hyperliquid and openShort(coin, deployableUsd) to stay delta-neutral.
-    console.log('[deploy] pulled. Hedge order is manual until the exchange adapter is wired.');
+    if (config.dryRun) {
+      console.log(`[dry-run] would pull $${deployableUsd.toFixed(2)} of $${idleUsd.toFixed(2)} idle to strategy`);
+    } else {
+      try {
+        await vault.pullToStrategy(deployable);
+        console.log(`[deploy] pulled $${deployableUsd.toFixed(2)} of $${idleUsd.toFixed(2)} idle → strategy address`);
+        console.log('[deploy] NOTE: moving these USDC onto Hyperliquid is the custody/bridge step (not automated yet)');
+      } catch (e) {
+        console.warn('[deploy] pull skipped:', (e as Error).message);
+      }
+    }
   } else {
-    console.log(`[idle] $${idleUsd.toFixed(2)} idle, $${deployableUsd.toFixed(2)} deployable — below threshold ($${config.deployThresholdUsd})`);
+    console.log(
+      `[idle] $${idleUsd.toFixed(2)} idle, $${deployableUsd.toFixed(2)} deployable — below threshold ($${config.deployThresholdUsd})`,
+    );
+  }
+
+  // 3) Manage the hedge.
+  if (s.fundingBpsPerHour < config.minFundingBpsPerHour) {
+    console.log(
+      `[funding] ${s.fundingBpsPerHour.toFixed(2)}bps/h below min (${config.minFundingBpsPerHour}) → going flat, not paying to stay in`,
+    );
+    await strat.closeAll();
+    return;
+  }
+
+  // Conservative sizing: ~half the capital long at spot, ~half as perp margin for the
+  // short (≈1x leverage → low liquidation risk). Net delta stays ≈ 0.
+  const targetNotionalUsd = s.navUsd / 2;
+  if (targetNotionalUsd > 0) {
+    await strat.rebalanceTo(targetNotionalUsd);
   }
 }
 
 async function main(): Promise<void> {
   const vault = new Vault();
+  const strat = new HyperliquidStrategy();
+  await strat.init();
   console.log(`Poise agent → vault ${config.vaultAddress} on ${config.rpcUrl}`);
+  console.log(
+    `  book: long ${strat.spotSym} + short ${strat.perpSym} | dryRun=${config.dryRun} | testnet=${config.hlTestnet} | reportFromHl=${config.reportFromHl}`,
+  );
+  if (config.dryRun) {
+    console.log('  DRY_RUN is ON — orders and vault transactions are logged but NOT sent. Set DRY_RUN=false to trade.');
+  }
+
   do {
     try {
-      await tick(vault);
+      await tick(vault, strat);
     } catch (e) {
       console.error('tick error:', (e as Error).message);
     }

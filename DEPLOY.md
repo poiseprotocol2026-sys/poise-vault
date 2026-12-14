@@ -74,10 +74,13 @@ cd agent && npm install && npm run once
 ```
 
 The agent pulls idle USDC to the strategy, never more than the vault's `maxDeployBps`
-allows (90% with `DeployTestnet`), and, with `REPORT_FROM_HL=true`, reports your
-Hyperliquid account value on-chain. Placing the actual short hedge needs a **Hyperliquid API wallet**
-(create it in the Hyperliquid testnet UI) — wire it into `agent/src/hyperliquid.ts`
-(`openShort` / `closeAll`).
+allows (90% with `DeployTestnet`), runs the long-spot + short-perp book on Hyperliquid
+(`STRATEGY_COIN`, default HYPE) and, with `REPORT_FROM_HL=true`, reports your Hyperliquid
+book value on-chain.
+
+It starts with `DRY_RUN=true`: every order and vault transaction is logged, nothing is sent.
+To trade for real, create a **Hyperliquid API wallet** (testnet UI → API), put its key in
+`HL_AGENT_KEY` and set `DRY_RUN=false`. See `agent/README.md` for what to check on testnet.
 
 ## Going to mainnet later
 

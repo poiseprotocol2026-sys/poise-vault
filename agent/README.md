@@ -1,39 +1,75 @@
-# Poise Agent
+# Poise trading agent
 
-The off-chain operator for the Poise vault. It runs a loop that:
+The off-chain operator for the Poise vault. It runs the market-neutral book and keeps
+the vault's on-chain NAV in sync with the live position.
 
-1. **Reports** the strategy's live value — reads the Hyperliquid account value and
-   writes it on-chain via `reportStrategyAssets`, so the vault NAV tracks reality.
-2. **Deploys** fresh deposits — when idle USDC in the vault passes a threshold it
-   calls `pullToStrategy`, ready to be hedged on Hyperliquid.
-
-## What works now vs. what you wire
-
-- ✅ **Vault side** (`src/vault.ts`) — fully working with `ethers`.
-- ✅ **Reading the strategy value** (`src/hyperliquid.ts` → `accountValueUsd`) —
-  works via Hyperliquid's public `info` endpoint, no signing needed.
-- ⏳ **Placing the hedge** (`StrategyExchange`) — not wired yet. Opening/closing
-  the short perp needs a signed Hyperliquid exchange action (an API wallet you
-  generate in the Hyperliquid UI). Implement `openShort` / `closeAll` with the
-  official SDK once you have testnet keys.
-
-Until the hedge is wired, the agent keeps the NAV in sync and moves cash to the
-strategy; you place the short manually on Hyperliquid.
-
-## Run
-
-```bash
-cd agent
-npm install
-cp .env.example .env    # then fill in the values
-npm run once            # one pass, to check it connects
-npm start               # the loop
+```
+long  <COIN>-SPOT   +   short  <COIN>-PERP   (equal size)   →   net delta ≈ 0
 ```
 
-Never commit `.env` — it holds the operator key.
+You hold the asset at spot, short the same size of perp, and collect the perp **funding**
+while price exposure cancels out. When funding turns negative the short is unwound, so the
+vault never pays to stay in.
 
-## Safety
+## What each tick does
 
-- The operator key controls only `pullToStrategy` / `returnFromStrategy` /
-  `reportStrategyAssets`. It cannot touch user shares or vault ownership.
-- Start on testnet with a low deposit cap.
+1. **Report NAV** — with `REPORT_FROM_HL=true`, reads the live Hyperliquid value (perp
+   equity + spot holdings) and writes it on-chain via `reportStrategyAssets`, so the share
+   price tracks the real book. Off by default: turn it on only once the pulled USDC actually
+   sits in `HL_ACCOUNT_ADDRESS`, otherwise an unrelated Hyperliquid balance moves the price.
+2. **Deploy** — when the pullable USDC passes `DEPLOY_THRESHOLD_USD`, calls `pullToStrategy`
+   to move it to the vault's `strategy` address. Pullable = idle USDC capped so the vault
+   keeps its `maxDeployBps` buffer (90% deployable with `DeployTestnet`), so the pull never
+   reverts with `ExceedsDeployCap`.
+3. **Manage the hedge** — if funding ≥ `MIN_FUNDING_BPS_PER_HOUR`, rebalances the two legs
+   back to delta-neutral (conservative: ~half capital long at spot, ~half as perp margin at
+   ≈1x leverage). A spot buy is capped by the USDC in the spot wallet. If funding drops
+   below the floor, flattens the book.
+
+`DRY_RUN=true` (the default) logs every step and sends nothing: no Hyperliquid orders and no
+vault transactions. It needs no `HL_AGENT_KEY`.
+
+## Trust model (matches the contract)
+
+- The agent signs with an **operator key** on Elysium and an **API agent key** on
+  Hyperliquid. Neither can withdraw user funds: on-chain, `pullToStrategy` only sends to the
+  owner-set `strategy` address; on Hyperliquid, an API agent wallet can trade but not withdraw.
+- Keep both keys out of git. They live only in your `.env` / your host's secret store.
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env     # fill in the values
+npm run typecheck        # tsc --noEmit
+npm run once             # one tick (DRY_RUN=true by default — logs, sends nothing)
+npm start                # loop every POLL_SECONDS
+```
+
+Before it can trade you (as vault **owner**) must have, once:
+`setStrategy(<custody address>)` and `setMaxDeployBps(<e.g. 9000>)` on the vault, and funded
+the Hyperliquid account's **spot and perp** wallets with USDC.
+
+## ⚠️ Validate on testnet first — this is not a toy, it's not yet proven
+
+This code is a complete, real implementation, but it has **not** been run against a live
+Hyperliquid yet. Before trusting any real capital, on **testnet** with `DRY_RUN=false` and
+tiny size, confirm:
+
+- **Orders actually fill.** The usual rejects are size/price rounding vs the asset's
+  `szDecimals`/tick (handled in `roundSz`/`roundPx`, but confirm per coin) and spot-vs-perp
+  wallet funding. Watch the logs for `order rejected: ...`.
+- **The SDK method shape.** Orders go through `hyperliquid`'s `exchange.placeOrder`; confirm
+  the installed version's signature matches `src/hyperliquid.ts`.
+- **NAV accounting** reflects your real book (perp equity + spot holdings valued at mid).
+- **Funding sign/magnitude** — that `fundingBpsPerHour` reads the direction you expect for a
+  short before you let it drive `closeAll`.
+
+Only after a clean testnet run (orders fill, delta stays ≈ 0, NAV tracks) move to mainnet.
+
+## Still open (next milestones)
+
+- **Custody bridge:** moving USDC from the vault's `strategy` address on Elysium onto the
+  Hyperliquid account is not automated here — it's the custody/bridge design step.
+- **Trustless NAV:** `reportStrategyAssets` is the agent's number in v1. Reading the position
+  value directly from Hyperliquid on-chain is the end-state for the "Verify" promise.
