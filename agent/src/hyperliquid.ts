@@ -51,7 +51,8 @@ interface OrderStatus {
 export interface Snapshot {
   mid: number; // perp mid price
   spotMid: number; // mid of the <COIN>/USDC spot pair (can differ from the perp, esp. on testnet)
-  fundingBpsPerHour: number;
+  fundingBpsPerHour: number; // NaN when the funding rate could not be read
+  basisBps: number; // |spotMid - mid| / mid, in bps: how far apart the two books are
   spotLong: number; // coin units held at spot
   perpShort: number; // coin units shorted on perp
   deltaCoin: number; // spotLong - perpShort (target 0)
@@ -187,7 +188,10 @@ export class HyperliquidStrategy {
   async snapshot(): Promise<Snapshot> {
     const [{ mid, spotMid }, fundingBpsPerHour, perp, spot] = await Promise.all([
       this.midPrices(),
-      this.fundingBpsPerHour().catch(() => 0),
+      this.fundingBpsPerHour().catch((e) => {
+        console.warn(`[funding] could not read funding rate: ${(e as Error).message}`);
+        return NaN; // unknown — never treat a failed read as "0 = fine"
+      }),
       this.perpState(),
       this.spotState(),
     ]);
@@ -207,6 +211,7 @@ export class HyperliquidStrategy {
       mid,
       spotMid,
       fundingBpsPerHour,
+      basisBps: (Math.abs(spotMid - mid) / mid) * 10_000,
       spotLong,
       perpShort,
       deltaCoin: spotLong - perpShort,
