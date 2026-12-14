@@ -96,6 +96,11 @@ async function main(): Promise<void> {
     }
     if (!runOnce) await new Promise((r) => setTimeout(r, config.pollSeconds * 1000));
   } while (!runOnce);
+
+  // One pass done: stop the SDK's background timers and exit, so the terminal is
+  // free again (the SDK keeps an asset-map refresh interval running otherwise).
+  strat.close();
+  process.exit(0);
 }
 
 main().catch((e) => {

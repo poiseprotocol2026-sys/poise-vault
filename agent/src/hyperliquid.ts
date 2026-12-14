@@ -86,6 +86,11 @@ export class HyperliquidStrategy {
     return new ethers.Wallet(key).address;
   }
 
+  /** Stop the SDK's background timers (asset-map refresh) so `--once` can exit. */
+  close(): void {
+    this.sdkInstance?.disconnect();
+  }
+
   private get sdk(): Hyperliquid {
     if (!this.sdkInstance) {
       HyperliquidStrategy.agentAddress(); // fail fast with a readable reason
